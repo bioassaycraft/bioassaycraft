@@ -203,18 +203,27 @@ async function readPage(url, source, fetcher, signal) {
 
 export const liveProteinVendors = proteinSuppliers.filter((vendor) => vendor in sources);
 
+export function supplierCatalogUrl(target, vendor) {
+  const terms = targetSearchAliases(target);
+  const slug = terms.filter((term) => /^[a-z0-9-]+$/.test(term))
+    .sort((a, b) => Number(b.includes("-")) - Number(a.includes("-")) || a.length - b.length)[0];
+  const catalogPath = vendor === "ACROBiosystems" ? "/category/target-protein/" : "/molecule/";
+  return slug ? sources[vendor].origin + catalogPath + slug : undefined;
+}
+
+export function supplierPageIssue(error, signal) {
+  return signal.aborted || error.name === "TimeoutError" ? "timeout" :
+    /^(?:http_|search_http_|render_|pdf_|redirect_|non_html|catalog_too_large)/.test(error.message) ? error.message : "network";
+}
+
 export async function queryLiveProteins(target, vendor, { signal, fetcher = fetch, offset = 0, renderPage, discover, materialSeeds = publicMaterials[vendor] }) {
   const source = sources[vendor];
   const seeds = proteinProducts(target).filter((row) => row.vendor === vendor)
     .map(({ url }) => detailUrl(new URL(url).pathname, source)).filter(Boolean);
   const terms = targetSearchAliases(target);
   const issues = new Set();
-  const record = (error) => issues.add(signal.aborted || error.name === "TimeoutError" ? "timeout" :
-    /^(?:http_|search_http_|render_|pdf_|redirect_|non_html|catalog_too_large)/.test(error.message) ? error.message : "network");
-  const slug = terms.filter((term) => /^[a-z0-9-]+$/.test(term))
-    .sort((a, b) => Number(b.includes("-")) - Number(a.includes("-")) || a.length - b.length)[0];
-  const catalogPath = vendor === "ACROBiosystems" ? "/category/target-protein/" : "/molecule/";
-  const entry = slug ? source.origin + catalogPath + slug : seeds[0];
+  const record = (error) => issues.add(supplierPageIssue(error, signal));
+  const entry = supplierCatalogUrl(target, vendor) ?? seeds[0];
 
   async function read(url, extract, selector) {
     const page = await readPage(url, source, fetcher, signal);

@@ -36,6 +36,11 @@ export const seoPages = [
     "Explore variance decomposition, model assumptions, and ANOVA decisions for bioassay data.",
   ),
   page(
+    "/learn/plate-layout-explorer/",
+    "Explorer Plate Layout | BioassayCraft",
+    "Compare 96-well plate layouts, replicate variability, and one-way ANOVA locally in your browser.",
+  ),
+  page(
     "/learn/ci-explorer/",
     "Confidence Interval Explorer | BioassayCraft",
     "Understand confidence intervals, uncertainty, and statistical inference in bioassay results.",

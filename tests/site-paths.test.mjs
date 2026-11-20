@@ -9,6 +9,7 @@ describe("canonical site paths", () => {
     "/tools/",
     "/journey/",
     "/learn/anova-explorer/",
+    "/learn/plate-layout-explorer/",
     "/learn/ci-explorer/",
     "/learn/residual-explorer/",
     "/tools/converter/",

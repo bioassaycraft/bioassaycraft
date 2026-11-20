@@ -15,6 +15,10 @@ export const routes = [
   { path: "/learn/", component: ModuleIndexPage, props: { type: "explore" } },
   { path: "/tools/", component: ModuleIndexPage, props: { type: "tools" } },
   { path: "/learn/anova-explorer/", component: AnovaExplorer },
+  {
+    path: "/learn/plate-layout-explorer/",
+    component: () => import("./pages/PlateLayoutExplorer.vue"),
+  },
   { path: "/learn/ci-explorer/", component: CiExplorer },
   { path: "/learn/residual-explorer/", component: ResidualExplorer },
   {
