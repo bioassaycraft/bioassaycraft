@@ -1,33 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
+  capacityError,
   createLayout,
+  editMapping,
+  emptyResponses,
   parsePlate,
-  maxLayoutGroups,
-  templates,
-  readSavedLayouts,
+  randomizeLayout,
   rectangle,
-  snapshotLayout,
   summarizeLayout,
   toCsv,
   wells,
 } from "../src/lib/statistics/plate-layout.js";
+import {
+  createTrial,
+  createWorkspace,
+  parseWorkspace,
+} from "../src/lib/statistics/plate-workspace.js";
 
-function fixture(samples) {
-  const layout = createLayout("custom", 1);
-  layout.groups = samples.map((_, index) => `G${index + 1}`);
-  const values = wells.map(() => null);
-  let index = 0;
-  samples.forEach((sample, group) => {
-    for (const value of sample) {
-      values[index] = value;
-      layout.assignments[index++] = group;
-    }
-  });
-  return { values, layout };
-}
+const layoutFor = (kind, options) => createLayout(kind, kind, kind, options);
+const wellAt = (layout, name) => layout.mapping[wells.indexOf(name)];
+const label = (i) => "T" + String(i + 1).padStart(2, "0");
 
 describe("plate layout", () => {
-  it("preserves empty cells, edge columns and Excel CRLF", () => {
+  it("preserves blank cells, trailing fields, and Excel CRLF and scientific notation", () => {
     const matrix = Array.from({ length: 8 }, () => Array(12).fill(""));
     matrix[0][0] = "1";
     matrix[0][11] = "2e-3";
@@ -43,165 +38,284 @@ describe("plate layout", () => {
       -0.2,
       0,
     ]);
-    expect(parsePlate(paste.replace("2e-3", "1e999"))).toEqual({
-      error: "invalidValue",
-      well: "A12",
-    });
-    expect(parsePlate(paste.replace("2e-3", "0x10"))).toEqual({
-      error: "invalidValue",
-      well: "A12",
-    });
+    for (const token of ["1e999", "0x10"]) {
+      expect(parsePlate(paste.replace("2e-3", token))).toEqual({
+        error: "invalidValue",
+        well: "A12",
+      });
+    }
     expect(parsePlate(paste.replace("\t2e-3", ""))).toEqual({ error: "columnCount", row: "A" });
     expect(parsePlate("1\t2")).toEqual({ error: "rowCount" });
   });
 
-  it("builds independent mappings and a rectangular well selection", () => {
-    const byRow = createLayout("rows", 1);
-    const byColumn = createLayout("columns", 2);
-    expect([0, 1, 12, 13, 95].map((index) => byRow.assignments[index])).toEqual([0, 0, 0, 0, 1]);
-    expect([0, 1, 12, 13, 95].map((index) => byColumn.assignments[index])).toEqual([0, 0, 0, 0, 1]);
-    byRow.assignments[0] = "excluded";
-    expect(byColumn.assignments[0]).toBe(0);
-    expect(rectangle(27, 13).map((index) => wells[index])).toEqual([
-      "B2",
-      "B3",
-      "B4",
-      "C2",
-      "C3",
-      "C4",
-    ]);
+  it.each([
+    ["adjacent", 24, 2, 48, 0],
+    ["quadrant", 24, 2, 48, 2],
+    ["twoBlock", 10, 6, 60, 2],
+    ["random", 5, 4, 20, 0],
+  ])("assigns the exact dimensions of %s", (kind, treatments, replicates, count, blocks) => {
+    const layout = layoutFor(kind);
+    const used = layout.mapping.filter((well) => well.treatment);
+    expect(Object.keys(layout.treatments)).toHaveLength(treatments);
+    expect(used).toHaveLength(count);
+    expect(new Set(used.map(({ block }) => block).filter(Boolean)).size).toBe(blocks);
+    for (const id of Object.keys(layout.treatments)) {
+      expect(
+        used
+          .filter(({ treatment }) => treatment === id)
+          .map(({ replicate }) => replicate)
+          .sort(),
+      ).toEqual(Array.from({ length: replicates }, (_, i) => i + 1));
+    }
+    expect(
+      layout.mapping
+        .filter((well) => !well.treatment)
+        .every((well) => !well.block && !well.replicate),
+    ).toBe(true);
   });
 
-  it("uses the selected count for each template", () => {
-    expect(createLayout("rows", 1, 3).assignments.filter((_, i) => i % 12 === 0)).toEqual([
-      0, 0, 0, 1, 1, 1, 2, 2,
-    ]);
-    expect(createLayout("columns", 2, 4).assignments.slice(0, 12)).toEqual([
-      0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3,
-    ]);
-    const custom = createLayout("custom", 4, 4);
-    expect(custom.groups).toHaveLength(4);
-    expect(custom.assignments.every((group) => group === null)).toBe(true);
-    for (const template of templates) {
-      expect(() => createLayout(template, 5, maxLayoutGroups + 1)).toThrow(RangeError);
+  it("maps all adjacent, quadrant and reversed two-block coordinates", () => {
+    const adjacent = layoutFor("adjacent");
+    const quadrant = layoutFor("quadrant");
+    const twoBlock = layoutFor("twoBlock");
+    for (let i = 0; i < 24; i++) {
+      for (let r = 0; r < 2; r++) {
+        const a = "ABCD"[Math.floor(i / 12) * 2 + r] + ((i % 12) + 1);
+        const q = "ABCDEFGH"[(i % 4) + r * 4] + (Math.floor(i / 4) + 1 + r * 6);
+        expect(wellAt(adjacent, a)).toMatchObject({
+          treatment: label(i),
+          replicate: r + 1,
+          block: null,
+        });
+        expect(wellAt(quadrant, q)).toMatchObject({
+          treatment: label(i),
+          replicate: r + 1,
+          block: "B" + (r + 1),
+        });
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      for (let r = 0; r < 6; r++) {
+        const well = "ABCDEF"[r] + (r < 3 ? i + 1 : 10 - i);
+        expect(wellAt(twoBlock, well)).toMatchObject({
+          treatment: label(i),
+          replicate: r + 1,
+          block: r < 3 ? "B1" : "B2",
+        });
+      }
     }
   });
 
-  it("randomly shuffles a balanced set of assignments", () => {
-    const random = createLayout("random", 1, 4);
-    const counts = random.groups.map(
-      (_, group) => random.assignments.filter((assignment) => assignment === group).length,
+  it("randomizes deterministically, preserves assignment pairs and locks, and skips excluded wells", () => {
+    const layout = layoutFor("random", { seed: "training" });
+    const lock = layout.mapping.findIndex(({ treatment }) => treatment);
+    const skipped = layout.mapping.findIndex(({ treatment }, i) => treatment && i !== lock);
+    const edited = editMapping(
+      editMapping(layout, [lock], "locked", true),
+      [skipped],
+      "excluded",
+      true,
     );
-    expect(random.assignments).toHaveLength(96);
-    expect(counts.sort((a, b) => a - b)).toEqual([24, 24, 24, 24]);
-    expect(createLayout("random", 3, 4).assignments).not.toEqual(random.assignments);
-    expect(readSavedLayouts(JSON.stringify([random]))[0].assignments).toEqual(random.assignments);
+    const next = randomizeLayout(edited, "replay");
+    expect(randomizeLayout(next, "replay")).toEqual(next);
+    expect(next.mapping[lock]).toEqual(edited.mapping[lock]);
+    expect(next.mapping[skipped]).toMatchObject({ excluded: true, treatment: null });
+    const signature = (scheme) =>
+      scheme.mapping
+        .filter(({ treatment }) => treatment)
+        .map(({ treatment, replicate }) => treatment + "/" + replicate)
+        .sort();
+    expect(signature(next)).toEqual(signature(layout));
+    expect(randomizeLayout(edited, "another").mapping).not.toEqual(next.mapping);
+    expect(() =>
+      randomizeLayout(
+        editMapping(
+          edited,
+          wells.map((_, i) => i),
+          "excluded",
+          true,
+        ),
+        "train",
+      ),
+    ).toThrow("capacity");
   });
 
-  it("saves an independent layout snapshot with only layout metadata", () => {
-    const draft = createLayout("rows", 1, 3);
-    const saved = snapshotLayout({ ...draft, readings: [8] });
-    draft.groups[0] = "new name";
-    draft.assignments[0] = "excluded";
-
-    const invalid = { ...saved, id: 2, assignments: [0] };
-    const restored = readSavedLayouts(JSON.stringify([saved, invalid, saved]));
-    expect(restored).toEqual([saved]);
-    expect(restored[0]).not.toHaveProperty("readings");
-    expect(restored[0].groups[0]).toBe("G1");
-    expect(restored[0].assignments[0]).toBe(0);
-    expect(readSavedLayouts("invalid")).toEqual([]);
+  it("validates custom capacity and edits attributes independently without mutating snapshots", () => {
+    expect(capacityError(10, 10)).toBe("capacity");
+    expect(capacityError(1.5, 1)).toBe("positiveCounts");
+    expect(layoutFor("custom", { treatments: 96, replicates: 1 }).mapping.at(-1).treatment).toBe(
+      "T96",
+    );
+    const original = layoutFor("quadrant");
+    expect(rectangle(27, 13).map((i) => wells[i])).toEqual(["B2", "B3", "B4", "C2", "C3", "C4"]);
+    const fill = editMapping(original, [0, 1], "treatment", "T02");
+    expect(fill.mapping[0]).toMatchObject({ treatment: "T02", replicate: 3, block: "B1" });
+    const block = editMapping(fill, [0], "block", "Zone A");
+    expect(block.mapping[0]).toMatchObject({ treatment: "T02", replicate: 3, block: "Zone A" });
+    expect(original.mapping[0]).toMatchObject({ treatment: "T01", replicate: 1, block: "B1" });
+    expect(editMapping(block, [0], "treatment", null).mapping[0]).toMatchObject({
+      treatment: null,
+      replicate: null,
+      block: "Zone A",
+    });
   });
 
-  it("matches SciPy 1.15.3 f_oneway and NumPy ddof=1 for unbalanced data", () => {
-    const { values, layout } = fixture([
-      [4, 5, 7, 8, null],
-      [6, 9, 10],
-      [10, 12, 12, 15, 16],
-    ]);
-    values[95] = 900;
-    layout.assignments[95] = "excluded";
-    values[94] = 1000;
+  it("round-trips a multi-trial workspace with independent readings and mappings", () => {
+    const project = createWorkspace({ adjacent: "A", quadrant: "Q", twoBlock: "B", random: "R" });
+    const layout = project.layouts[0];
+    const a = createTrial("a", "Trial A", layout);
+    const b = createTrial("b", "Trial B", layout);
+    a.responses[0] = 7;
+    b.responses[0] = 21;
+    a.layout = editMapping(a.layout, [0], "block", "single");
+    project.trials.push(a, b);
+    expect(b.layout.mapping[0].block).toBeNull();
+    expect(project.uniformity[0]).toBeNull();
+    expect(layout.mapping[0].block).toBeNull();
+    const restored = parseWorkspace(JSON.stringify(project));
+    expect(restored).toEqual(project);
+    expect(restored.trials.map((trial) => summarizeLayout(trial.responses, trial.layout))).toEqual(
+      project.trials.map((trial) => summarizeLayout(trial.responses, trial.layout)),
+    );
+    expect(() => parseWorkspace(JSON.stringify({ ...project, trials: [a, a] }))).toThrow(
+      "invalidWorkspace",
+    );
+    expect(() => parseWorkspace(JSON.stringify({ version: 1 }))).toThrow("invalidWorkspace");
+    expect(() =>
+      parseWorkspace(JSON.stringify({ ...project, trials: [{ ...a, responses: [1] }] })),
+    ).toThrow("invalidWorkspace");
+  });
+
+  it("escapes CSV fields and prevents formula injection in imported identifiers and names", () => {
+    expect(
+      toCsv([
+        ["Well", "Response"],
+        ["A1", -2],
+        ["A2", "=1+1"],
+        ["A3", 'label, "quoted"'],
+      ]),
+    ).toBe('\uFEFF"Well","Response"\r\n"A1",-2\r\n"A2","\'=1+1"\r\n"A3","label, ""quoted"""');
+  });
+});
+
+describe("plate ANOVA", () => {
+  // SciPy 1.15.3 stats.f_oneway and direct sums of squares.
+  it("matches a SciPy unbalanced one-way reference with missing readings", () => {
+    const layout = layoutFor("custom", { treatments: 3, replicates: 5 });
+    const values = emptyResponses();
+    [7, 9, 8, 10, null, 12, 10, 14, null, null, 4, 3, 8, 7, 6].forEach((y, i) => {
+      values[i] = y;
+    });
     const result = summarizeLayout(values, layout);
-    const [between, within, total] = result.anova;
     expect(result.n).toBe(12);
-    expect(result.groups.map(({ n }) => n)).toEqual([4, 3, 5]);
-    expect(result.groups[0].mean).toBe(6);
-    expect(result.groups[0].sd).toBeCloseTo(1.8257418583505538, 12);
-    expect(result.groups[0].cv).toBeCloseTo(30.42903097250923, 12);
-    expect(result.pooledSd).toBeCloseTo(2.1773242158072694, 12);
-    expect(result.pooledCv).toBeCloseTo(22.919202271655468, 12);
-    expect(result.meanRange).toBe(7);
-    expect([between.df, within.df, total.df]).toEqual([2, 9, 11]);
-    expect(between.ss).toBeCloseTo(114.33333333333333, 12);
-    expect(within.ss).toBeCloseTo(42.66666666666667, 12);
-    expect(total.ss).toBeCloseTo(157, 12);
-    expect(between.ms).toBeCloseTo(57.16666666666666, 12);
-    expect(within.ms).toBeCloseTo(4.740740740740741, 12);
-    expect(between.f).toBeCloseTo(12.058593750000004, 12);
-    expect(between.p).toBeCloseTo(0.002843483950710887, 11);
-    expect(values[95]).toBe(900);
-  });
-
-  it("keeps small p-values and supports singleton groups when error DF remains", () => {
-    const smallTail = fixture([
-      [1, 2, 3],
-      [100, 101, 102],
-      [203, 204, 206],
+    expect(result.anova.map(({ df }) => df)).toEqual([2, 9, 11]);
+    expect(result.anova[0].ss).toBeCloseTo(77.46666666666667, 12);
+    expect(result.anova[0].ms).toBeCloseTo(38.73333333333333, 12);
+    expect(result.anova[0].f).toBeCloseTo(11.543046357615893, 12);
+    expect(result.anova[0].p).toBeCloseTo(0.0032784271606660573, 14);
+    expect(result.anova[1].ss).toBeCloseTo(30.2, 12);
+    expect(result.anova[2].ss).toBeCloseTo(107.66666666666667, 12);
+    expect(result.pooledSd).toBeCloseTo(Math.sqrt(30.2 / 9), 12);
+    expect(result.groups.map(({ n, mean }) => [n, mean])).toEqual([
+      [4, 8.5],
+      [3, 12],
+      [5, 5.6],
     ]);
-    const { p } = summarizeLayout(smallTail.values, smallTail.layout).anova[0];
-    expect(p / 2.808632131890963e-12).toBeCloseTo(1, 8);
-
-    const mixed = fixture([[-1, 1, 1e-15], [2, 4, 6, 8], [12], []]);
-    const result = summarizeLayout(mixed.values, mixed.layout);
-    expect(result.hasSingletons).toBe(true);
-    expect(result.groupCount).toBe(3);
-    expect(result.groups[0].cv).toBeNull();
-    expect(result.groups[2].sd).toBeNull();
-    expect(result.groups[3].mean).toBeNull();
-    expect(result.anova[0].f).toBeCloseTo(13.18181818181818, 12);
-    expect(result.anova[0].p).toBeCloseTo(0.010147498272428857, 9);
+    expect(result.residuals.slice(0, 5)).toEqual([-1.5, 0.5, -0.5, 1.5, null]);
+    expect(summarizeLayout(values, layout, { inference: false }).anova[0]).toMatchObject({
+      f: null,
+      p: null,
+    });
   });
 
+  // SciPy linalg.lstsq on full and reduced dummy-coded designs, stats.f.sf on the resulting F ratios.
   it.each([
-    [[], null, null],
-    [[[1, 2]], null, null],
-    [[[1], [2]], null, null],
     [
+      "quadrant",
+      1,
       [
-        [0.1, 0.1, 0.1],
-        [0.1, 0.1],
+        [23, 806.2757888798457, 35.05546908173242, 64.28883180226728, 8.010948123975338e-16],
+        [1, 34.79604968334209, 34.79604968334209, 63.81307807521041, 4.398134102405195e-8],
+        [23, 12.5414596326731, 0.5452808535944825],
+        [47, 853.6132981958608],
       ],
-      null,
-      null,
     ],
     [
+      "twoBlock",
+      3,
       [
-        [1, 1],
-        [2, 2],
+        [9, 176.147941479645, 19.571993497738333, 32.856921420168675, 8.870914607501344e-18],
+        [1, 41.86880406058274, 41.86880406058274, 70.28819037437216, 4.9761848661762984e-11],
+        [49, 29.18799570797571, 0.5956733817954226],
+        [59, 247.20474124820345],
       ],
-      Infinity,
-      0,
     ],
-  ])("handles degenerate ANOVA for %j", (samples, f, p) => {
-    const { values, layout } = fixture(samples);
-    expect(summarizeLayout(values, layout).anova[0]).toMatchObject({ f, p });
-  });
-
-  it("retains the test statistic when squared-unit reporting overflows", () => {
-    const base = fixture([
-      [1, 2, 3],
-      [5, 6, 7],
-    ]);
-    const wide = base.values.map((value) => (value === null ? value : value * 1e200));
-    const row = summarizeLayout(wide, base.layout).anova[0];
-    expect(row.ss).toBe(Infinity);
-    expect(row.f).toBeCloseTo(summarizeLayout(base.values, base.layout).anova[0].f, 12);
-  });
-
-  it("writes Excel-friendly CSV with escaped names and literal numeric values", () => {
-    expect(toCsv([["孔位", 'A,"B"', " =1+1", -3, null], ["G1"]])).toBe(
-      '\uFEFF"孔位","A,""B""","\' =1+1",-3,\r\n"G1"',
+  ])("matches SciPy balanced additive ANOVA for %s", (kind, reps, expected) => {
+    const layout = layoutFor(kind);
+    const values = layout.mapping.map(({ treatment, block, replicate }) => {
+      if (!treatment) return null;
+      const t = Number(treatment.slice(1)) - 1;
+      const b = Number(block.slice(1)) - 1;
+      const r = (replicate - 1) % reps;
+      return 0.6 * t + 1.7 * b + Math.sin((t + 1) * (b + 1) + 2.5 * r);
+    });
+    const result = summarizeLayout(values, layout);
+    expect(result.anova.map(({ key }) => key)).toEqual(["treatment", "block", "residual", "total"]);
+    for (const [i, [df, ss, ms, f, p]] of expected.entries()) {
+      const row = result.anova[i];
+      expect(row.df).toBe(df);
+      expect(row.ss).toBeCloseTo(ss, 9);
+      if (ms !== undefined) expect(row.ms).toBeCloseTo(ms, 9);
+      if (f !== undefined) {
+        expect(row.f).toBeCloseTo(f, 9);
+        expect(row.p / p).toBeCloseTo(1, 10);
+      }
+    }
+    expect(result.residuals.filter(Number.isFinite).reduce((sum, r) => sum + r * r, 0)).toBeCloseTo(
+      result.anova[2].ss,
+      11,
     );
+    values[0] = null;
+    expect(summarizeLayout(values, layout)).toMatchObject({ error: "unbalanced", anova: [] });
+  });
+
+  it("diagnoses absent blocks, complete confounding, no residual DF, and no data", () => {
+    const layout = layoutFor("custom", { treatments: 2, replicates: 2 });
+    const values = [1, 2, 3, 4, ...emptyResponses().slice(4)];
+    const blocked = { ...layout, model: "blocked" };
+    expect(summarizeLayout(values, blocked).error).toBe("missingBlock");
+    const single = editMapping(blocked, [0, 1, 2, 3], "block", "B1");
+    expect(summarizeLayout(values, single).error).toBe("fewBlocks");
+    const confounded = editMapping(single, [2, 3], "block", "B2");
+    expect(summarizeLayout(values, confounded)).toMatchObject({ error: "confounded", anova: [] });
+    expect(summarizeLayout([1, null, 3, null], layout).error).toBe("noResidualDf");
+    expect(summarizeLayout([], layout).error).toBe("noData");
+  });
+
+  it("retains F and p when squared response units overflow", () => {
+    const layout = layoutFor("custom", { treatments: 2, replicates: 3 });
+    const values = [1, 2, 3, 5, 6, 7];
+    const base = summarizeLayout(values, layout).anova[0];
+    const wide = summarizeLayout(
+      values.map((y) => y * 1e200),
+      layout,
+    ).anova[0];
+    expect(wide.ss).toBe(Infinity);
+    expect(wide.f).toBeCloseTo(base.f, 12);
+    expect(wide.p).toBeCloseTo(base.p, 12);
+  });
+
+  it("handles excluded wells, singleton SD, zero residuals, and near-zero CV", () => {
+    const layout = layoutFor("custom", { treatments: 2, replicates: 2 });
+    const constant = summarizeLayout([3, 3, 5, 5], layout);
+    expect(constant.zeroResidual).toBe(true);
+    expect(constant.anova[0]).toMatchObject({ f: null, p: null });
+    const zeroMean = summarizeLayout([-1, 1 + 1e-14, 5, 5], layout);
+    expect(zeroMean.groups[0].cv).toBeNull();
+    const excluded = editMapping(layout, [0], "excluded", true);
+    const singleton = summarizeLayout([1e6, 2, 3, 6], excluded);
+    expect(singleton.n).toBe(3);
+    expect(singleton.groups[0]).toMatchObject({ n: 1, mean: 2, sd: null, cv: null });
+    expect(singleton.residuals[0]).toBeNull();
   });
 });
