@@ -205,8 +205,6 @@ export function system(onEarth, onStars, show) {
     $("fly").style.display = "";
     $("fly").textContent = i < 0 ? "飞向星海" : near ? "看轨道" : "看近景";
     $("details").textContent = i === 2 ? "回到地球" : "轨道资料";
-    for (let el of $("picks").children)
-      el.classList.toggle("active", el.textContent === (names[i] || "全景"));
   }
   function tick(ctx, w, h, x, y, dt, quiet, dragging) {
     let rate = +$("rate").value;
@@ -316,12 +314,6 @@ export function system(onEarth, onStars, show) {
     $("metric").textContent = unit ? "等比" : "压缩";
     choose(-1);
   };
-  for (let [i, n] of ["全景", ...names].entries()) {
-    let b = document.createElement("button");
-    b.textContent = n;
-    b.onclick = () => choose(i - 1, target === i - 1 && !near);
-    $("picks").append(b);
-  }
   return {
     tick,
     choose,

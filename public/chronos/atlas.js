@@ -255,7 +255,6 @@ function select(s, near = false) {
     (s[2] === 0 ? "太阳系原点" : "距太阳 " + fmt(dist(s)) + " 光年") + "　·　绝对星等 " + s[6];
   if (systems[s[1]]) $("details").textContent = "行星 · " + systems[s[1]].length;
   $("fly").textContent = near ? "拉远　↙" : "飞近　↗";
-  for (let el of $("route").children) el.classList.toggle("active", el.textContent === label(s));
   moving = 1;
 }
 function cancelTrip() {
@@ -278,15 +277,9 @@ function home(initial = false) {
   $("code").textContent = "EARTH　/　太阳系 · 第三颗行星";
   $("name").textContent = "地球";
   $("sub").textContent = saved?.name || "Home";
-  $("facts").textContent = saved
-    ? "已朝向家的坐标 · 地表中可查看街道"
-    : "从这里出发，也可以随时回来。";
+  $("facts").textContent = "从这里出发，也可以随时回来。";
   $("fly").style.display = "none";
   $("details").textContent = "此刻的地球";
-  $("route")
-    .querySelectorAll(".active")
-    .forEach((b) => b.classList.remove("active"));
-  $("route").firstChild.classList.add("active");
   transition = initial ? 0 : performance.now() + 3000;
   if (initial) {
     flight = null;
@@ -350,17 +343,39 @@ function wander() {
 }
 $("wander").onclick = wander;
 initMusic(show);
+function closeLookup(restore = false) {
+  $("searchBox").hidden = true;
+  $("lookup").setAttribute("aria-expanded", "false");
+  $("query").value = "";
+  $("results").hidden = true;
+  if (restore) $("lookup").focus({ preventScroll: true });
+}
+$("lookup").onclick = () => {
+  if (!$("searchBox").hidden) return closeLookup(true);
+  $("searchBox").hidden = false;
+  $("lookup").setAttribute("aria-expanded", "true");
+  $("query").focus({ preventScroll: true });
+};
+for (const type of ["pointerdown", "focusin"])
+  document.addEventListener(type, (e) => {
+    if (!$("searchBox").hidden && !e.target.closest("#lookup,#searchBox")) closeLookup();
+  });
+$("searchBox").onkeydown = (e) => {
+  if (e.key === "Escape" && !e.isComposing) closeLookup(true);
+};
 function find() {
   let q = $("query").value.toLowerCase().replace(/\s/g, "");
   $("results").replaceChildren();
   $("results").hidden = !q;
   if (!q) return;
+  if (!stars.length) {
+    $("results").textContent = "正在加载星表…";
+    return;
+  }
   if (["地球", "earth", "家", "home"].includes(q)) {
     button("results", "地球 · Home", () => {
       home();
-      $("query").value = "";
-      $("results").hidden = true;
-      $("query").blur();
+      closeLookup(true);
     });
     return;
   }
@@ -368,9 +383,7 @@ function find() {
   if (pi >= 0) {
     button("results", names[pi] + " · 太阳系", () => {
       solarView(pi);
-      $("results").hidden = true;
-      $("query").value = "";
-      $("query").blur();
+      closeLookup(true);
     });
     return;
   }
@@ -381,9 +394,7 @@ function find() {
   matches.forEach((s) =>
     button("results", label(s) + (label(s) === id(s) ? "" : " · " + id(s)), () => {
       select(s);
-      $("results").hidden = true;
-      $("query").value = "";
-      $("query").blur();
+      closeLookup(true);
     }),
   );
   if (!matches.length) $("results").textContent = "没有匹配项，可试 51 Peg b 或天狼星";
@@ -391,8 +402,10 @@ function find() {
 $("query").oninput = find;
 $("query").onfocus = find;
 $("query").onkeydown = (e) => {
-  if (e.key === "Enter") $("results").querySelector("button")?.click();
-  if (e.key === "Escape") $("results").hidden = true;
+  if (!e.isComposing && e.key === "Enter" && !$("results").hidden) {
+    e.preventDefault();
+    $("results").querySelector("button")?.click();
+  }
 };
 function show(html, wide = false) {
   $("body").innerHTML = html;
@@ -403,7 +416,7 @@ $("close").onclick = () => $("panel").close();
 $("panel").onclose = () => $("body").replaceChildren();
 $("about").onclick = () =>
   show(
-    `<small>CHRONOS　/　03</small><h2>穿行于邻近恒星之间</h2><p>地表可保存家的坐标。太阳系中点星球名称跟随，再点看近景。星海中点漂浮可直接航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机造访三颗恒星，约 105 秒后回家。点「停留」结束自动航程。点播放键开启音乐，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a><br><a href="./orrery/">开启第一代太阳系仪 →</a>`,
+    `<small>CHRONOS　/　03</small><h2>穿行于邻近恒星之间</h2><p>地表可保存家的坐标。用右上角放大镜搜天体，或在太阳系中点选行星跟随，再点看近景。星海中点漂浮可直接航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机造访三颗恒星，约 105 秒后回家。点「停留」结束自动航程。点播放键开启音乐，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a><br><a href="./orrery/">开启第一代太阳系仪 →</a>`,
   );
 function coords(q) {
   const fixed = {
@@ -877,23 +890,8 @@ async function load() {
     stars.length.toLocaleString() +
     " 颗恒星" +
     (stars.length === 16111 ? " · HYG 4.1" : " · 部分数据未载入");
-  button("route", "地球", () => home());
-  for (let n of [
-    "Sol",
-    "Proxima Centauri",
-    "Sirius",
-    "Vega",
-    "Betelgeuse",
-    "Polaris",
-    "Deneb",
-    "Antares",
-    "Rigel",
-    "Arcturus",
-  ]) {
-    let s = stars.find((t) => t[0] === n);
-    if (s) button("route", label(s), () => select(s));
-  }
   home(true);
+  if (!$("searchBox").hidden) find();
   moving = 1;
 }
 load();

@@ -37,7 +37,7 @@ function unlock() {
     wet.connect(reverb);
     reverb.connect(output);
   }
-  if (ac.state !== "running") ac.resume();
+  if (ac.state !== "running") ac.resume().catch(() => {});
 }
 // Soft felt-piano model: paired detuned strings, inharmonic overtones and damper decay.
 function key(n) {
@@ -190,6 +190,33 @@ export function initMusic(show) {
     update();
   };
   update();
+  // Start only when the browser actually allows sound. A manual choice cancels the pending autoplay.
+  if (!window.AudioContext) return;
+  const listeners = new AbortController();
+  const opts = { signal: listeners.signal };
+  function attempt(e) {
+    if (token || playing) {
+      listeners.abort();
+      return;
+    }
+    if (e?.target?.closest?.("#audio,#skip,[data-piece]")) return;
+    unlock();
+    if (ac.state === "running") {
+      listeners.abort();
+      play();
+    }
+  }
+  unlock();
+  ac.addEventListener(
+    "statechange",
+    () => {
+      if (ac.state === "running") attempt();
+    },
+    opts,
+  );
+  for (const type of ["pointerdown", "touchend", "keydown", "click"])
+    document.addEventListener(type, attempt, opts);
+  if (ac.state === "running") attempt();
 }
 export function remaining() {
   if (!playing || !current) return 0;
