@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Chronos 2.0 · 星际漫游</title>
+    <title>Chronos 2.1 · 星际漫游</title>
     <link rel="stylesheet" href="./atlas.css" />
   </head>
   <body>
     <canvas id="sky" aria-label="可旋转缩放的三维恒星图"></canvas>
     <header>
-      <div class="logo"><i></i>CHRONOS<small>02　/　星际漫游</small></div>
+      <div class="logo"><i></i>CHRONOS<small>02　/　归途</small></div>
       <div class="search">
         <input
           id="query"
@@ -24,17 +24,22 @@
         ><button id="about">?</button>
       </nav>
     </header>
+    <section id="player">
+      <button id="audio" aria-label="播放或暂停">▷</button><button id="song"></button
+      ><button id="skip" aria-label="下一首">▷│</button>
+    </section>
     <main>
       <small id="code">HYG　/　正在加载星表</small>
       <h1 id="name"></h1>
       <div id="sub"></div>
       <div id="facts"></div>
       <div class="actions">
-        <button id="fly">飞近　↗</button><button id="details">观测资料</button>
+        <button id="wander">随光漫游</button><button id="fly">飞近　↗</button
+        ><button id="details">观测资料</button>
       </div>
     </main>
     <aside>
-      <button id="home" title="回到太阳">☉</button><button id="plus">＋</button
+      <button id="home" title="回到地球">家</button><button id="plus">＋</button
       ><button id="minus">−</button>
     </aside>
     <footer>

@@ -1,3 +1,20 @@
+import { earth, initEarth, turn, magnify, resetEarth } from "./earth.js";
+import { initMusic, scene, remaining } from "./music.js";
+let homeMode = true,
+  transition = 0,
+  trip = 0,
+  leg = 0,
+  visited = new Set(),
+  isAuto = false,
+  planetReady = false;
+initEarth()
+  .then(() => {
+    planetReady = true;
+    moving = 1;
+  })
+  .catch(() => {
+    $("facts").textContent = "地球影像加载失败，请刷新";
+  });
 const $ = (s) => document.getElementById(s),
   canvas = $("sky"),
   ctx = canvas.getContext("2d"),
@@ -88,11 +105,21 @@ function resize() {
 onresize = resize;
 resize();
 function select(s, near = false) {
+  if (!isAuto) cancelTrip();
+  if (homeMode) transition = performance.now() + 1200;
+  homeMode = false;
+  document.body.classList.remove("earth");
+  scene(near ? "星夜" : "远行");
+  $("details").textContent = "观测资料";
+  $("sub").style.display = "";
+  $("fly").style.display = "";
+
   selected = s;
   flight = {
     from: center.slice(),
     to: pos(s),
     start: performance.now(),
+    duration: isAuto ? 8000 : 3400,
     zoom: scale,
     end: near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)),
   };
@@ -106,11 +133,103 @@ function select(s, near = false) {
   for (let el of $("route").children) el.classList.toggle("active", el.textContent === label(s));
   moving = 1;
 }
+function cancelTrip() {
+  clearTimeout(trip);
+  trip = 0;
+  leg = 0;
+  $("wander").textContent = "随光漫游";
+}
+function home(initial = false) {
+  if (!stars.length) return;
+  cancelTrip();
+  resetEarth();
+  select(stars[0]);
+  homeMode = true;
+  scene("归途");
+  document.body.classList.add("earth");
+  $("code").textContent = "EARTH　/　太阳系 · 第三颗行星";
+  $("name").textContent = "地球";
+  $("sub").textContent = "Home";
+  $("facts").textContent = "从这里出发，也可以随时回来。";
+  $("fly").style.display = "none";
+  $("details").textContent = "此刻的地球";
+  $("route")
+    .querySelectorAll(".active")
+    .forEach((b) => b.classList.remove("active"));
+  $("route").firstChild.classList.add("active");
+  transition = initial ? 0 : performance.now() + 3000;
+  if (initial) {
+    flight = null;
+    scale = goal = 0.00036;
+    center = [0, 0, 0];
+  } else {
+    flight.end = 0.00036;
+    flight.duration = 3000;
+  }
+  moving = 1;
+}
+function wander() {
+  if (!stars.length) return;
+  if (trip) {
+    cancelTrip();
+    return;
+  }
+  const seconds = remaining();
+  const length = seconds >= 38 ? seconds - 4 : 102;
+  const total = Math.max(1, Math.round(length / 34));
+  const section = (length * 1000) / total;
+  const names = [];
+  let pool = stars.filter(
+    (s) => s[0] && s[2] && s !== selected && s[0].match(/^[A-Z][a-z]/) && dist(s) < 1800,
+  );
+  const journey = () => {
+    if (leg === total) {
+      home();
+      $("facts").textContent = "欢迎回家。刚才经过了 " + names.length + " 颗恒星。";
+      return;
+    }
+    let choices = pool.filter((s) => !visited.has(s[2]));
+    if (!choices.length) {
+      visited.clear();
+      choices = pool;
+    }
+    let s = choices[Math.floor(Math.random() * choices.length)];
+    visited.add(s[2]);
+    names.push(label(s));
+    leg++;
+    isAuto = true;
+    select(s);
+    isAuto = false;
+    scene(leg === 1 ? "启程" : "远行");
+    $("wander").textContent = "停留 · " + leg + "/" + total;
+    $("facts").textContent = "距家 " + fmt(dist(s)) + " 光年　·　" + s[7];
+    trip = setTimeout(() => {
+      isAuto = true;
+      select(s, true);
+      isAuto = false;
+      let y = new Date().getFullYear() - Math.round(dist(s));
+      $("facts").textContent = "今天抵达地球的星光，约在 " + y + " 年出发。";
+      trip = setTimeout(journey, section * 0.58);
+    }, section * 0.42);
+  };
+  journey();
+}
+$("wander").onclick = wander;
+initMusic(show);
 function find() {
   let q = $("query").value.toLowerCase().replace(/\s/g, "");
   $("results").replaceChildren();
   $("results").hidden = !q;
   if (!q) return;
+  if (["地球", "earth", "家", "home"].includes(q)) {
+    button("results", "地球 · Home", () => {
+      home();
+      $("query").value = "";
+      $("results").hidden = true;
+      $("query").blur();
+    });
+    return;
+  }
   let matches = stars
     .filter((s) => s.key.includes(q))
     .sort((a, b) => a.key.indexOf(q) - b.key.indexOf(q))
@@ -140,7 +259,7 @@ $("close").onclick = () => $("panel").close();
 $("panel").onclose = () => $("body").replaceChildren();
 $("about").onclick = () =>
   show(
-    `<small>CHRONOS　/　02</small><h2>穿行于邻近恒星之间</h2><p>滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。采用静态三维坐标，颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a><br><a href="./orrery/">开启第一代太阳系仪 →</a>`,
+    `<small>CHRONOS　/　02</small><h2>穿行于邻近恒星之间</h2><p>点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机造访三颗恒星，约 105 秒后回家。点「停留」结束自动航程。点播放键开启音乐，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。采用静态三维坐标，颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a><br><a href="./orrery/">开启第一代太阳系仪 →</a>`,
   );
 function coords(q) {
   const fixed = {
@@ -181,6 +300,12 @@ function atlas(target = "M42") {
 $("browse").onclick = () => atlas();
 $("details").onclick = () => {
   if (!selected) return;
+  if (homeMode) {
+    show(
+      '<small>BLUE MARBLE　/　HOME</small><h2>此刻的地球</h2><p>晨昏线按当前 UTC 时间近似计算。拖动旋转地球，双指或滚轮放大。初始视角朝向东亚。</p><p>地表采用 NASA Blue Marble，夜间灯光来自 2016 年 Black Marble。云层是历史云图的模拟漂移，地球大小与自转速度作了艺术处理，未接入实时气象。</p><a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">NASA 夜间灯光 ↗</a><a href="./orrery/">太阳系仪 →</a>',
+    );
+    return;
+  }
   let s = selected;
   show('<small>STELLAR RECORD</small><h2 id="title"></h2><p id="record"></p><div id="more"></div>');
   $("title").textContent = label(s);
@@ -204,6 +329,11 @@ $("details").onclick = () => {
   if (!s[2]) button("more", "进入太阳系仪", () => (location.href = "./orrery/"));
 };
 function zoom(k) {
+  if (homeMode) {
+    magnify(k);
+    return;
+  }
+  cancelTrip();
   if (flight) {
     center = pos(selected);
     flight = null;
@@ -213,12 +343,7 @@ function zoom(k) {
 }
 $("plus").onclick = () => zoom(0.45);
 $("minus").onclick = () => zoom(2.2);
-$("home").onclick = () => {
-  if (stars.length) {
-    select(stars[0]);
-    flight.end = 45;
-  }
-};
+$("home").onclick = () => home();
 $("fly").onclick = () => selected && select(selected, !travel);
 function toggle() {
   quiet = !quiet;
@@ -254,6 +379,10 @@ canvas.onpointermove = (e) => {
   let dx = e.x - p.x,
     dy = e.y - p.y;
   drag += Math.abs(dx) + Math.abs(dy);
+  if (homeMode) {
+    turn(dx, dy);
+    return;
+  }
   yaw -= dx * 0.005;
   pitch = Math.max(-1.55, Math.min(1.55, pitch + dy * 0.005));
   moving = 1;
@@ -263,6 +392,7 @@ canvas.onpointerup = (e) => {
   touches.delete(e.pointerId);
   if (drag > 6) return;
   if (quiet) return toggle();
+  if (homeMode) return;
   let best = 22,
     s;
   for (let p of points) {
@@ -326,6 +456,7 @@ function surface(s, x, y, r) {
   ctx.drawImage(sprite[color(s)], x - r * 6, y - r * 6, 12 * r, 12 * r);
   ctx.drawImage(texture, x - r, y - r, r * 2, r * 2);
 }
+let lastEarth = 0;
 function draw(ms) {
   requestAnimationFrame(draw);
   if (!selected || ms - last < 23) return;
@@ -333,7 +464,7 @@ function draw(ms) {
   last = ms;
   if (flight) {
     let f = flight,
-      q = Math.min(1, (ms - f.start) / 2600),
+      q = Math.min(1, (ms - f.start) / f.duration),
       k = q * q * (3 - 2 * q);
     center = f.to.map((v, i) => v * k + f.from[i] * (1 - k));
     scale = goal =
@@ -346,7 +477,11 @@ function draw(ms) {
     scale += (goal - scale) * 0.15;
     moving = 1;
   }
-  if (quiet && !touches.size) {
+  if (homeMode && planetReady && ms - lastEarth > 65) {
+    moving = 1;
+    lastEarth = ms;
+  }
+  if ((quiet || trip) && !touches.size) {
     yaw += dt * 0.000042;
     moving = 1;
   }
@@ -368,6 +503,7 @@ function draw(ms) {
   let labels = [],
     disc;
   for (let s of stars) {
+    if ((homeMode || transition > ms) && s[2] === 0) continue;
     let x = s[3] - center[0],
       y = s[4] - center[1],
       z = s[5] - center[2],
@@ -383,7 +519,7 @@ function draw(ms) {
     let sep = Math.hypot(x * cyaw - y * sy, z * cp - v * sp, d),
       mag = s[6] + 5 * Math.log10(sep / 32.6156);
     let r = Math.min(36, Math.max(1.65, 14 * Math.pow(0.79, mag)));
-    if (s === selected && sep < 0.011) {
+    if (s === selected && sep < 0.011 && !homeMode) {
       disc = [s, X, Y, Math.max(8, Math.min(w, h) * 0.16 * (0.0005 / sep) ** 0.65)];
       continue;
     }
@@ -400,7 +536,25 @@ function draw(ms) {
     );
     labels = labels.filter((p) => Math.hypot(p.x - disc[1], p.y - disc[2]) > disc[3] + 35);
   }
-  if (!quiet) {
+  if (homeMode || (ms < transition && transition - ms <= 1200)) {
+    const phase = homeMode
+      ? Math.min(1, Math.max(0, 1 - (transition - ms) / 1400))
+      : Math.max(0, (transition - ms) / 1200);
+    if (phase > 0) {
+      ctx.save();
+      ctx.globalAlpha = phase;
+      earth(
+        ctx,
+        cx,
+        cy,
+        Math.min(w, h) * (w < 760 ? 0.35 : 0.296) * (0.5 + 0.5 * phase),
+        ms,
+        touches.size,
+      );
+      ctx.restore();
+    }
+  }
+  if (!quiet && !homeMode) {
     labels.sort((a, b) => (a === selected ? -1 : b === selected ? 1 : !!cn[b[0]] - !!cn[a[0]]));
     let boxes = [];
     ctx.font = "12px system-ui";
@@ -430,9 +584,11 @@ function draw(ms) {
       if (boxes.length >= 14) break;
     }
   }
-  $("dist").textContent = flight
-    ? "航行中 …"
-    : "视距 " + (scale < 0.011 ? fmt(scale * 63241) + " AU · 示意" : fmt(scale) + " 光年");
+  $("dist").textContent = homeMode
+    ? new Date().toLocaleTimeString("zh-CN") + " · 地球"
+    : flight
+      ? "航行中 …"
+      : "视距 " + (scale < 0.011 ? fmt(scale * 63241) + " AU · 示意" : fmt(scale) + " 光年");
 }
 requestAnimationFrame(draw);
 async function load() {
@@ -459,6 +615,7 @@ async function load() {
     stars.length.toLocaleString() +
     " 颗恒星" +
     (stars.length === 16111 ? " · HYG 4.1" : " · 部分数据未载入");
+  button("route", "地球", () => home());
   for (let n of [
     "Sol",
     "Proxima Centauri",
@@ -474,8 +631,7 @@ async function load() {
     let s = stars.find((t) => t[0] === n);
     if (s) button("route", label(s), () => select(s));
   }
-  select(stars[0]);
-  flight = null;
+  home(true);
   moving = 1;
 }
 load();
