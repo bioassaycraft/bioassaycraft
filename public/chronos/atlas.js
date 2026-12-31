@@ -4,10 +4,9 @@ import { earth, initEarth, turn, magnify, resetEarth } from "./earth.js";
 import { initMusic, scene, remaining } from "./music.js";
 let homeMode = true,
   earthInView = true,
-  trip = 0,
+  trip = null,
   leg = 0,
   visited = new Set(),
-  isAuto = false,
   planetReady = false;
 initEarth()
   .then(() => {
@@ -174,10 +173,10 @@ $("zero").onclick = () => {
   $("shift").value = 0;
   shiftYears();
 };
-function select(s, near = false) {
+function select(s, near = false, duration = 0) {
   mode("space");
 
-  if (!isAuto) cancelTrip();
+  if (!duration) cancelTrip();
   if (s === stars[0]) earthInView = false;
   $("details").style.display = "";
   homeMode = false;
@@ -188,8 +187,8 @@ function select(s, near = false) {
   $("fly").style.display = "";
 
   selected = s;
-  aim(pos(s), near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)), isAuto ? 9000 : 4400);
-  if (isAuto && !near && flight.distance > 0.001) {
+  aim(pos(s), near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)), duration || 4400);
+  if (duration && !near && flight.distance > 0.03) {
     flight.end = Math.min(flight.end, flight.distance * 0.45);
   }
   travel = near;
@@ -203,8 +202,7 @@ function select(s, near = false) {
   moving = 1;
 }
 function cancelTrip() {
-  clearTimeout(trip);
-  trip = 0;
+  trip = null;
   leg = 0;
   $("wander").textContent = "随光漫游";
 }
@@ -243,6 +241,8 @@ function home(initial = false) {
 function wander() {
   if (!stars.length) return;
   if (trip) {
+    flight = null;
+    moving = 1;
     cancelTrip();
     return;
   }
@@ -251,17 +251,18 @@ function wander() {
     shiftYears(true);
   }
   const seconds = remaining();
-  const length = seconds >= 38 ? seconds - 4 : 102;
-  const total = Math.max(1, Math.round(length / 34));
+  const length = seconds >= 38 ? seconds - 10 : 98;
+  const total = Math.max(1, Math.round(length / 14));
   const section = (length * 1000) / total;
-  const names = [];
+
   let pool = stars.filter(
     (s) => s[0] && s[2] && s !== selected && s[0].match(/^[A-Z][a-z]/) && dist(s) < 1800,
   );
-  const journey = () => {
+  if (!pool.length) return;
+  trip = () => {
     if (leg === total) {
       home();
-      $("facts").textContent = "欢迎回家。刚才经过了 " + names.length + " 颗恒星。";
+      $("facts").textContent = "欢迎回家。刚才经过了 " + total + " 颗恒星。";
       return;
     }
     let choices = pool.filter((s) => !visited.has(s[2]));
@@ -271,24 +272,15 @@ function wander() {
     }
     let s = choices[Math.floor(Math.random() * choices.length)];
     visited.add(s[2]);
-    names.push(label(s));
     leg++;
-    isAuto = true;
-    select(s);
-    isAuto = false;
+    select(s, false, section);
     scene(leg === 1 ? "启程" : "远行");
     $("wander").textContent = "停留 · " + leg + "/" + total;
     $("facts").textContent = "距家 " + fmt(dist(s)) + " 光年　·　" + s[7];
-    trip = setTimeout(() => {
-      isAuto = true;
-      select(s, true);
-      isAuto = false;
-      let y = new Date().getFullYear() - Math.round(dist(s));
-      $("facts").textContent = "今天抵达地球的星光，约在 " + y + " 年出发。";
-      trip = setTimeout(journey, section * 0.58);
-    }, section * 0.42);
+    const year = new Date().getFullYear() - Math.round(dist(s));
+    flight.caption = "今天抵达地球的星光，约在 " + year + " 年出发。";
   };
-  journey();
+  trip();
 }
 $("wander").onclick = wander;
 initMusic(show);
@@ -357,7 +349,7 @@ $("close").onclick = () => $("panel").close();
 $("panel").onclose = () => $("body").replaceChildren();
 $("about").onclick = () =>
   show(
-    `<small>CHRONOS　/　03</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机造访三颗恒星，约 112 秒后回家。点「停留」结束自动航程。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
+    `<small>CHRONOS　/　03</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机经过七颗恒星，约 108 秒后回家。漫游只看远景，点「飞近」可单独查看模拟表面。点「停留」结束自动航程。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
   );
 function coords(q) {
   const fixed = {
@@ -651,9 +643,14 @@ function advance(ms) {
     center = f.to.slice();
     scale = goal = f.distance ? f.distance * (f.end / f.distance) ** k : f.end * k;
   }
+  if (trip && f.caption && t >= 0.55) {
+    $("facts").textContent = f.caption;
+    f.caption = null;
+  }
   if (t === 1) {
     scale = goal = f.end;
     flight = null;
+    trip?.();
   }
   moving = 1;
 }
@@ -717,7 +714,7 @@ function draw(ms) {
       globe = [X, Y, Math.max(1.6, radius)];
       continue;
     }
-    if (sep < 0.011 && !looking) {
+    if (sep < 0.011 && !looking && (!trip || s !== selected)) {
       const r = Math.max(3, Math.min(w, h) * 0.16 * (0.0005 / Math.max(0.00035, sep)) ** 0.65);
       if (X > -6 * r && X < w + 6 * r && Y > -6 * r && Y < h + 6 * r) disc = [s, X, Y, r];
       continue;
