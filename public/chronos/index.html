@@ -4,7 +4,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Chronos 3.0 · 星际漫游</title>
-    <link rel="stylesheet" href="./vendor/leaflet.css" />
     <link rel="stylesheet" href="./atlas.css" />
   </head>
   <body>
@@ -15,7 +14,7 @@
         <input
           id="query"
           aria-label="搜索星名或星表编号"
-          placeholder="搜索行星、恒星或 HIP / HYG"
+          placeholder="搜索地球、恒星或 HIP / HYG"
           autocomplete="off"
         />
         <div id="results" hidden></div>
@@ -41,17 +40,13 @@
             <circle cx="10.5" cy="10.5" r="7" />
             <path d="M16 16l5 5" />
           </svg></button
-        ><button id="browse">深空观测</button><button id="mute">静观</button
-        ><button id="about">?</button>
+        ><button id="drift">星海漂浮</button><button id="browse">深空观测</button
+        ><button id="mute">静观</button><button id="about">?</button>
       </nav>
     </header>
     <section id="player">
       <button id="audio" aria-label="播放或暂停">▷</button><button id="song"></button
       ><button id="skip" aria-label="下一首">▷│</button>
-    </section>
-    <section id="modes">
-      <button id="ground">地表</button><button id="system">太阳系</button
-      ><button id="galaxy">星海</button><button id="drift">漂浮</button>
     </section>
     <main>
       <small id="code">HYG　/　正在加载星表</small>
@@ -68,22 +63,6 @@
       ><button id="minus">−</button>
     </aside>
     <footer>
-      <div id="solarbar">
-        <input
-          type="date"
-          id="epoch"
-          min="1800-01-01"
-          max="2200-12-31"
-          aria-label="UTC 日期"
-        /><select id="rate" aria-label="时间速度">
-          <option value="-1">此刻</option>
-          <option value="0">暂停</option>
-          <option value="1">1 天/秒</option>
-          <option value="15">15 天/秒</option>
-          <option value="100">100 天/秒</option></select
-        ><button id="metric">压缩</button>
-      </div>
-
       <div id="years">
         <button id="zero">J2000</button
         ><input
@@ -103,8 +82,6 @@
       <button id="close" aria-label="关闭">×</button>
       <div id="body"></div>
     </dialog>
-    <script src="./orrery/sky.js"></script>
-    <script src="./vendor/leaflet.js"></script>
     <script type="module" src="./atlas.js"></script>
   </body>
 </html>

@@ -1,10 +1,9 @@
-import { system, names, bodies } from "./solar.js";
-import { land, place } from "./ground.js";
-import { facePlace, factor, earthCenter } from "./earth.js";
+import { place } from "./ground.js";
+import { facePlace } from "./earth.js";
 import { earth, initEarth, turn, magnify, resetEarth } from "./earth.js";
 import { initMusic, scene, remaining } from "./music.js";
 let homeMode = true,
-  transition = 0,
+  earthInView = true,
   trip = 0,
   leg = 0,
   visited = new Set(),
@@ -107,109 +106,58 @@ function resize() {
 }
 onresize = resize;
 resize();
-let solar = false,
+let looking = false,
   drifting = false,
   delta = 0,
   systems = {},
   velReady = true;
-const planetUI = system(
-  () => home(),
-  () => space(),
-  show,
-);
-let lastMode = "earth",
-  looking = false;
 function mode(next) {
   looking = false;
-  if (next !== lastMode && canvas.width && selected) {
-    const preview = document.createElement("canvas");
-    preview.className = "handover";
-    preview.width = canvas.width;
-    preview.height = canvas.height;
-    preview.getContext("2d").drawImage(canvas, 0, 0);
-    canvas.after(preview);
-    const animation = preview.animate(
-      [
-        { opacity: 1, transform: "scale(1)" },
-        { opacity: 0, transform: next === "earth" ? "scale(1.22)" : "scale(.82)" },
-      ],
-      {
-        duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : 850,
-        easing: "ease-in-out",
-        fill: "forwards",
-      },
-    );
-    animation.finished.then(() => preview.remove());
-  }
-  lastMode = next;
-  solar = next === "solar";
   drifting = false;
-  $("drift").textContent = "漂浮";
-  document.body.classList.toggle("solar", solar);
+  $("drift").textContent = "星海漂浮";
   document.body.classList.toggle("space", next === "space");
-  for (let k of ["system", "galaxy", "ground"])
-    $(k).classList.toggle(
-      "active",
-      k === { solar: "system", space: "galaxy", earth: "ground" }[next],
-    );
 }
-function space() {
-  if (!stars.length) return;
-  select(stars[0]);
-  flight.end = 40;
-}
-function solarView(i = -1) {
-  if (!stars.length) return;
-  cancelTrip();
-  mode("solar");
-  homeMode = false;
-  transition = 0;
-  flight = null;
-  center = [0, 0, 0];
-  scale = goal = 0.00035;
-  selected = stars[0];
-  document.body.classList.remove("earth");
-  planetUI.choose(i);
-  moving = 1;
-}
-$("ground").onclick = () => {
-  if (stars.length) {
-    if (!homeMode) home();
-    land(show, () => home());
-  }
-};
-$("system").onclick = () => solarView();
-$("galaxy").onclick = space;
 $("drift").onclick = () => {
   if (!stars.length) return;
   if (drifting) {
+    flight = null;
     drifting = false;
-    $("drift").textContent = "漂浮";
+    $("drift").textContent = "星海漂浮";
     $("facts").textContent = "点选星光，或继续向前漂浮。";
     return;
   }
-  if (homeMode || solar) {
-    space();
-    scale = goal = 5;
-    center = [0, 0, 0];
-  }
   cancelTrip();
-  flight = null;
+  if (homeMode) {
+    select(stars[0]);
+    earthInView = true;
+    // Depart tangentially so forward drift never doubles back through Earth.
+    const direction = forward(yaw + Math.PI / 2, 0);
+    aim(
+      flight.eye.map((v, i) => v + 10 * direction[i]),
+      5,
+      5200,
+    );
+    $("name").textContent = "星海";
+    $("code").textContent = "HYG / 自由航行";
+    $("sub").textContent = "";
+    $("fly").style.display = "none";
+    $("details").style.display = "none";
+  } else flight = null;
   looking = false;
   drifting = true;
   $("drift").textContent = "停下";
   $("facts").textContent = "向前漂浮 · 拖动转向，缩放调速";
 };
-function shiftYears() {
+function shiftYears(keepCamera = false) {
   looking = false;
   delta = +$("shift").value;
   for (let s of stars)
     if (s.vel) for (let j = 0; j < 3; j++) s[3 + j] = s.origin[j] + (delta * s.vel[j]) / 1e8;
-  if (selected && !homeMode && !solar) {
+  if (selected && !homeMode && !keepCamera) {
     flight = null;
-    center = pos(selected);
+    if (!drifting && !looking) center = pos(selected);
     drifting = false;
-    $("drift").textContent = "漂浮";
+    $("drift").textContent = "星海漂浮";
     $("facts").textContent = selected[2]
       ? "距太阳 " + fmt(dist(selected)) + " 光年 · 线性推演"
       : "太阳系原点 · " + (delta ? "恒星线性推演" : "星表位置");
@@ -230,7 +178,8 @@ function select(s, near = false) {
   mode("space");
 
   if (!isAuto) cancelTrip();
-  if (homeMode) transition = 0;
+  if (s === stars[0]) earthInView = false;
+  $("details").style.display = "";
   homeMode = false;
   document.body.classList.remove("earth");
   scene(near ? "星夜" : "远行");
@@ -239,14 +188,10 @@ function select(s, near = false) {
   $("fly").style.display = "";
 
   selected = s;
-  flight = {
-    from: center.slice(),
-    to: pos(s),
-    start: performance.now(),
-    duration: isAuto ? 8000 : 3400,
-    zoom: scale,
-    end: near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)),
-  };
+  aim(pos(s), near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)), isAuto ? 9000 : 4400);
+  if (isAuto && !near && flight.distance > 0.001) {
+    flight.end = Math.min(flight.end, flight.distance * 0.45);
+  }
   travel = near;
   $("code").textContent = id(s) + "　/　" + (s[7] || "光谱未知");
   $("name").textContent = label(s);
@@ -266,12 +211,18 @@ function cancelTrip() {
 function home(initial = false) {
   if (!stars.length) return;
   cancelTrip();
-  resetEarth();
-  select(stars[0]);
-  homeMode = true;
+  if (homeMode && !initial) {
+    if (!flight) resetEarth();
+    moving = 1;
+    return;
+  }
+  if (initial || !earthInView) resetEarth();
+  selected = stars[0];
+  earthInView = homeMode = true;
   mode("earth");
   const saved = place();
-  if (saved) facePlace(saved.lat, saved.lng);
+  if (saved && initial) facePlace(saved.lat, saved.lng);
+  $("details").style.display = "";
   scene("归途");
   document.body.classList.add("earth");
   $("code").textContent = "EARTH　/　太阳系 · 第三颗行星";
@@ -280,14 +231,12 @@ function home(initial = false) {
   $("facts").textContent = "从这里出发，也可以随时回来。";
   $("fly").style.display = "none";
   $("details").textContent = "此刻的地球";
-  transition = initial ? 0 : performance.now() + 3000;
   if (initial) {
     flight = null;
     scale = goal = 0.00036;
     center = [0, 0, 0];
   } else {
-    flight.end = 0.00036;
-    flight.duration = 3000;
+    aim([0, 0, 0], 0.00036, 10000);
   }
   moving = 1;
 }
@@ -299,7 +248,7 @@ function wander() {
   }
   if (delta) {
     $("shift").value = 0;
-    shiftYears();
+    shiftYears(true);
   }
   const seconds = remaining();
   const length = seconds >= 38 ? seconds - 4 : 102;
@@ -379,14 +328,6 @@ function find() {
     });
     return;
   }
-  const pi = names.findIndex((n, i) => n === q || bodies[i].toLowerCase() === q);
-  if (pi >= 0) {
-    button("results", names[pi] + " · 太阳系", () => {
-      solarView(pi);
-      closeLookup(true);
-    });
-    return;
-  }
   let matches = stars
     .filter((s) => s.key.includes(q))
     .sort((a, b) => a.key.indexOf(q) - b.key.indexOf(q))
@@ -416,7 +357,7 @@ $("close").onclick = () => $("panel").close();
 $("panel").onclose = () => $("body").replaceChildren();
 $("about").onclick = () =>
   show(
-    `<small>CHRONOS　/　03</small><h2>穿行于邻近恒星之间</h2><p>地表可保存家的坐标。用右上角放大镜搜天体，或在太阳系中点选行星跟随，再点看近景。星海中点漂浮可直接航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机造访三颗恒星，约 105 秒后回家。点「停留」结束自动航程。点播放键开启音乐，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a><br><a href="./orrery/">开启第一代太阳系仪 →</a>`,
+    `<small>CHRONOS　/　03</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机造访三颗恒星，约 112 秒后回家。点「停留」结束自动航程。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
   );
 function coords(q) {
   const fixed = {
@@ -457,10 +398,10 @@ function atlas(target = "M42") {
 $("browse").onclick = () => atlas();
 $("details").onclick = () => {
   if (!selected) return;
-  if (solar) return planetUI.details();
+
   if (homeMode) {
     show(
-      '<small>BLUE MARBLE　/　HOME</small><h2>此刻的地球</h2><p>晨昏线按当前 UTC 时间近似计算。拖动旋转地球，双指或滚轮放大。初始视角朝向东亚。</p><p>地表采用 NASA Blue Marble，夜间灯光来自 2016 年 Black Marble。云层是历史云图的模拟漂移，地球大小与自转速度作了艺术处理，未接入实时气象。</p><a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">NASA 夜间灯光 ↗</a><a href="./orrery/">太阳系仪 →</a>',
+      '<small>BLUE MARBLE　/　HOME</small><h2>此刻的地球</h2><p>晨昏线按当前 UTC 时间近似计算。拖动旋转地球，双指或滚轮放大。初始视角朝向东亚。</p><p>地表采用 NASA Blue Marble，夜间灯光来自 2016 年 Black Marble。云层是历史云图的模拟漂移，地球大小与自转速度作了艺术处理，未接入实时气象。</p><a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">NASA 夜间灯光 ↗</a>',
     );
     return;
   }
@@ -509,7 +450,7 @@ $("details").onclick = () => {
       flight = null;
       drifting = false;
       looking = true;
-      $("drift").textContent = "漂浮";
+      $("drift").textContent = "星海漂浮";
       const [x, y, z] = pos(s),
         n = dist(s);
       yaw = Math.atan2(-x, -y);
@@ -527,32 +468,14 @@ $("details").onclick = () => {
     l.rel = "noopener";
     $("more").append(l);
   }
-  if (!s[2])
-    button("more", "查看太阳系", () => {
-      $("panel").close();
-      solarView();
-    });
 };
 function zoom(k) {
-  if (solar) {
-    planetUI.zoom(k);
-    return;
-  }
   if (homeMode) {
-    if (k > 1 && factor() < 0.55) {
-      solarView(2);
-      return;
-    }
-    if (k < 1 && factor() >= 3.99) {
-      land(show, () => home());
-      return;
-    }
     magnify(k);
     return;
   }
   cancelTrip();
   if (flight) {
-    center = pos(selected);
     flight = null;
   }
   goal = Math.max(0.00035, Math.min(5500, goal * k));
@@ -561,7 +484,7 @@ function zoom(k) {
 $("plus").onclick = () => zoom(0.45);
 $("minus").onclick = () => zoom(2.2);
 $("home").onclick = () => home();
-$("fly").onclick = () => (solar ? planetUI.fly() : selected && select(selected, !travel));
+$("fly").onclick = () => selected && select(selected, !travel);
 function toggle() {
   quiet = !quiet;
   document.body.classList.toggle("quiet", quiet);
@@ -596,13 +519,13 @@ canvas.onpointermove = (e) => {
   let dx = e.x - p.x,
     dy = e.y - p.y;
   drag += Math.abs(dx) + Math.abs(dy);
-  if (solar) {
-    planetUI.drag(dx, dy);
-    return;
-  }
   if (homeMode) {
     turn(dx, dy);
     return;
+  }
+  if (flight && drag > 6) {
+    cancelTrip();
+    flight = null;
   }
   yaw -= dx * 0.005;
   pitch = Math.max(-1.55, Math.min(1.55, pitch + dy * 0.005));
@@ -613,7 +536,7 @@ canvas.onpointerup = (e) => {
   touches.delete(e.pointerId);
   if (drag > 6) return;
   if (quiet) return toggle();
-  if (solar) return planetUI.pick(e.x, e.y);
+
   if (homeMode) return;
   let best = 22,
     s;
@@ -679,22 +602,67 @@ function surface(s, x, y, r) {
   ctx.drawImage(texture, x - r, y - r, r * 2, r * 2);
 }
 let lastEarth = 0;
+// Keep the eye fixed during the turn. Then travel along the new sightline.
+// Logarithmic distance keeps the last few AU visible on multi-light-year trips.
+function forward(a, b) {
+  return [Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b), Math.sin(b)];
+}
+function aim(to, end, duration) {
+  const axis = forward(yaw, pitch);
+  const eye = center.map((v, i) => v - scale * axis[i]);
+  const [x, y, z] = to.map((v, i) => v - eye[i]);
+  const distance = Math.hypot(x, y, z);
+  const angle = Math.atan2(x, y) - yaw;
+  const pan = distance ? Math.atan2(Math.sin(angle), Math.cos(angle)) : 0;
+  const tilt = distance ? Math.atan2(z, Math.hypot(x, y)) - pitch : 0;
+  flight = {
+    eye,
+    to,
+    end,
+    duration,
+    distance,
+    yaw,
+    pitch,
+    pan,
+    tilt,
+    zoom: scale,
+    start: performance.now(),
+    turn: Math.min(0.36, Math.hypot(pan, tilt) * 0.16),
+  };
+  moving = 1;
+}
+function smooth(t) {
+  return t * t * (3 - 2 * t);
+}
+function advance(ms) {
+  const f = flight,
+    t = Math.max(0, Math.min(1, (ms - f.start) / f.duration));
+  const a = f.turn ? smooth(Math.min(1, t / f.turn)) : 1;
+  yaw = f.yaw + a * f.pan;
+  pitch = f.pitch + a * f.tilt;
+  if (t < f.turn) {
+    const axis = forward(yaw, pitch);
+    scale = goal = f.zoom + (f.distance - f.zoom) * a;
+    center = f.eye.map((v, i) => v + axis[i] * scale);
+  } else {
+    const progress = smooth((t - f.turn) / (1 - f.turn));
+    // Spend more of the journey resolving the disc than crossing empty space.
+    const k = f.end < 0.001 && f.distance > f.end ? 1 - (1 - progress) ** 1.85 : progress;
+    center = f.to.slice();
+    scale = goal = f.distance ? f.distance * (f.end / f.distance) ** k : f.end * k;
+  }
+  if (t === 1) {
+    scale = goal = f.end;
+    flight = null;
+  }
+  moving = 1;
+}
 function draw(ms) {
   requestAnimationFrame(draw);
   if (!selected || ms - last < 23) return;
   let dt = Math.min(65, ms - last);
   last = ms;
-  if (flight) {
-    let f = flight,
-      q = Math.min(1, Math.max(0, ms - f.start) / f.duration),
-      k = q * q * (3 - 2 * q);
-    center = f.to.map((v, i) => v * k + f.from[i] * (1 - k));
-    scale = goal =
-      f.zoom * (f.end / f.zoom) ** k +
-      Math.hypot(...f.to.map((v, i) => v - f.from[i])) * Math.sin(k * Math.PI) * 0.45;
-    if (q === 1) flight = null;
-    moving = 1;
-  }
+  if (flight) advance(ms);
   if (Math.abs(goal - scale) > scale * 0.0001) {
     scale += (goal - scale) * 0.15;
     moving = 1;
@@ -703,18 +671,18 @@ function draw(ms) {
     moving = 1;
     lastEarth = ms;
   }
-  if ((quiet || trip) && !touches.size) {
+  if (!flight && (quiet || trip) && !touches.size) {
     yaw += dt * 0.000042;
     moving = 1;
   }
-  if (drifting && !$("panel").open) {
+  if (!flight && drifting && !$("panel").open) {
     let step = dt * 0.00017 * Math.max(2, scale);
     center[0] += Math.sin(yaw) * Math.cos(pitch) * step;
     center[1] += Math.cos(yaw) * Math.cos(pitch) * step;
     center[2] += Math.sin(pitch) * step;
     moving = 1;
   }
-  if (solar) moving = 1;
+
   if (!moving) return;
   moving = 0;
   let sy = Math.sin(yaw),
@@ -731,9 +699,9 @@ function draw(ms) {
   ctx.fillRect(0, 0, w, h);
   points.length = 0;
   let labels = [],
-    disc;
+    disc,
+    globe;
   for (let s of stars) {
-    if ((solar || homeMode || transition > ms) && s[2] === 0) continue;
     let x = s[3] - center[0],
       y = s[4] - center[1],
       z = s[5] - center[2],
@@ -742,27 +710,30 @@ function draw(ms) {
     if (d < 0.00001) continue;
     let X = cx + (focal * (x * cyaw - y * sy)) / d,
       Y = cy - (focal * (z * cp - v * sp)) / d;
+    const sep = Math.hypot(x * cyaw - y * sy, z * cp - v * sp, d);
+    if (s === stars[0] && earthInView && (homeMode || sep < 0.2)) {
+      const radius =
+        Math.min(w, h) * (w < 760 ? 0.35 : 0.296) * (0.00036 / Math.max(0.00036, sep)) ** 0.62;
+      globe = [X, Y, Math.max(1.6, radius)];
+      continue;
+    }
+    if (sep < 0.011 && !looking) {
+      const r = Math.max(3, Math.min(w, h) * 0.16 * (0.0005 / Math.max(0.00035, sep)) ** 0.65);
+      if (X > -6 * r && X < w + 6 * r && Y > -6 * r && Y < h + 6 * r) disc = [s, X, Y, r];
+      continue;
+    }
     if (X < 0 || X > w || Y < 0 || Y > h) continue;
     s.x = X;
     s.y = Y;
     points.push(s);
-    let sep = Math.hypot(x * cyaw - y * sy, z * cp - v * sp, d),
-      mag = s[6] + 5 * Math.log10(sep / 32.6156);
+    const mag = s[6] + 5 * Math.log10(sep / 32.6156);
     let r = Math.min(36, Math.max(1.65, 14 * Math.pow(0.79, mag)));
-    if (s === selected && sep < 0.011 && !homeMode && !looking) {
-      disc = [s, X, Y, Math.max(8, Math.min(w, h) * 0.16 * (0.0005 / sep) ** 0.65)];
-      continue;
-    }
-    if (s === (looking ? stars[0] : selected)) r = Math.max(24, r);
+    if (!homeMode && !drifting && s === (looking ? stars[0] : selected)) r = Math.max(24, r);
     ctx.globalAlpha = Math.max(0.21, Math.min(1, 1.4 - mag * 0.092));
     ctx.drawImage(sprite[color(s)], X - r, Y - r, r * 2, r * 2);
     if (s === (looking ? stars[0] : selected) || cn[s[0]] || (s[0] && r > 10)) labels.push(s);
   }
   ctx.globalAlpha = 1;
-  if (solar) {
-    planetUI.tick(ctx, w, h, cx, cy, dt, quiet, touches.size);
-    return;
-  }
   if (disc) {
     surface(...disc);
     points = points.filter(
@@ -770,25 +741,17 @@ function draw(ms) {
     );
     labels = labels.filter((p) => Math.hypot(p.x - disc[1], p.y - disc[2]) > disc[3] + 35);
   }
-  if (homeMode) {
-    const phase = homeMode
-      ? Math.min(1, Math.max(0, 1 - (transition - ms) / 1400))
-      : Math.max(0, (transition - ms) / 1200);
-    if (phase > 0) {
-      ctx.save();
-      ctx.globalAlpha = phase;
-      earth(
-        ctx,
-        cx,
-        cy,
-        Math.min(w, h) * (w < 760 ? 0.35 : 0.296) * (0.5 + 0.5 * phase),
-        ms,
-        touches.size,
-      );
-      ctx.restore();
-    }
+  if (globe && planetReady) {
+    const [x, y, r] = globe;
+    if (x > -5 * r && x < w + 5 * r && y > -5 * r && y < h + 5 * r)
+      if (r < 3) {
+        ctx.fillStyle = "#b3dbff";
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, tau);
+        ctx.fill();
+      } else earth(ctx, x, y, r, ms, touches.size);
   }
-  if (!quiet && !homeMode && !drifting) {
+  if (!quiet && !homeMode && !drifting && !flight) {
     labels.sort((a, b) => (a === selected ? -1 : b === selected ? 1 : !!cn[b[0]] - !!cn[a[0]]));
     let boxes = [];
     ctx.font = "12px system-ui";
