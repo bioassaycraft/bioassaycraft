@@ -1,0 +1,481 @@
+const $ = (s) => document.getElementById(s),
+  canvas = $("sky"),
+  ctx = canvas.getContext("2d"),
+  tau = Math.PI * 2;
+const cn = {
+  Sol: "太阳",
+  "Proxima Centauri": "比邻星",
+  Sirius: "天狼星",
+  Vega: "织女星",
+  Betelgeuse: "参宿四",
+  Rigel: "参宿七",
+  Polaris: "北极星",
+  Deneb: "天津四",
+  Arcturus: "大角星",
+  Altair: "牛郎星",
+  Capella: "五车二",
+  Aldebaran: "毕宿五",
+  Antares: "心宿二",
+  Fomalhaut: "北落师门",
+  Pollux: "北河三",
+  Castor: "北河二",
+  "Rigil Kentaurus": "南门二",
+  Canopus: "老人星",
+};
+const stars = [],
+  palette = ["#97b8ff", "#b7d4ff", "#e0eeff", "#fff5dc", "#ffd6a4", "#ffad72", "#ff874c"];
+const sprite = palette.map((color) => {
+  let b = document.createElement("canvas");
+  b.width = b.height = 96;
+  let c = b.getContext("2d"),
+    l = c.createRadialGradient(48, 48, 0, 48, 48, 48);
+  for (let [u, x] of [
+    [0, "#fff"],
+    [0.085, "#fff"],
+    [0.13, color],
+    [0.165, color + "89"],
+    [0.32, color + "39"],
+    [0.65, color + "0d"],
+    [1, color + "00"],
+  ])
+    l.addColorStop(u, x);
+  c.fillStyle = l;
+  c.fillRect(0, 0, 96, 96);
+  return b;
+});
+let w,
+  h,
+  cx,
+  cy,
+  dpr,
+  selected,
+  yaw = 0,
+  pitch = 0.37,
+  scale = 45,
+  goal = 45,
+  center = [0, 0, 0],
+  flight,
+  points = [],
+  moving = 1,
+  last = 0,
+  travel = false,
+  clicked = 0,
+  quiet = false;
+const pos = (s) => s.slice(3, 6),
+  dist = (s) => Math.hypot(...pos(s)),
+  label = (s) => cn[s[0]] || s[0] || id(s),
+  id = (s) => (s[1] ? "HIP " + s[1] : "HYG " + s[2]),
+  color = (s) => Math.max(0, Math.min(6, Math.floor((s[8] + 0.35) * 3.2)));
+const fmt = (v) => v.toLocaleString("zh-CN", { maximumFractionDigits: v < 0.1 ? 5 : 2 });
+function button(p, text, cb) {
+  let b = document.createElement("button");
+  b.textContent = text;
+  b.onclick = cb;
+  $(p).append(b);
+  return b;
+}
+function resize() {
+  w = innerWidth;
+  h = innerHeight;
+  cx = w * (w < 760 ? 0.5 : 0.56);
+  cy = h * (w < 760 ? 0.41 : 0.46);
+  dpr = Math.min(devicePixelRatio, 2);
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  moving = 1;
+}
+onresize = resize;
+resize();
+function select(s, near = false) {
+  selected = s;
+  flight = {
+    from: center.slice(),
+    to: pos(s),
+    start: performance.now(),
+    zoom: scale,
+    end: near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)),
+  };
+  travel = near;
+  $("code").textContent = id(s) + "　/　" + (s[7] || "光谱未知");
+  $("name").textContent = label(s);
+  $("sub").textContent = cn[s[0]] ? s[0] : s[0] ? id(s) : "";
+  $("facts").textContent =
+    (s[2] === 0 ? "太阳系原点" : "距太阳 " + fmt(dist(s)) + " 光年") + "　·　绝对星等 " + s[6];
+  $("fly").textContent = near ? "拉远　↙" : "飞近　↗";
+  for (let el of $("route").children) el.classList.toggle("active", el.textContent === label(s));
+  moving = 1;
+}
+function find() {
+  let q = $("query").value.toLowerCase().replace(/\s/g, "");
+  $("results").replaceChildren();
+  $("results").hidden = !q;
+  if (!q) return;
+  let matches = stars
+    .filter((s) => s.key.includes(q))
+    .sort((a, b) => a.key.indexOf(q) - b.key.indexOf(q))
+    .slice(0, 8);
+  matches.forEach((s) =>
+    button("results", label(s) + (label(s) === id(s) ? "" : " · " + id(s)), () => {
+      select(s);
+      $("results").hidden = true;
+      $("query").value = "";
+      $("query").blur();
+    }),
+  );
+  if (!matches.length) $("results").textContent = "当前星表中没有匹配项";
+}
+$("query").oninput = find;
+$("query").onfocus = find;
+$("query").onkeydown = (e) => {
+  if (e.key === "Enter") $("results").querySelector("button")?.click();
+  if (e.key === "Escape") $("results").hidden = true;
+};
+function show(html, wide = false) {
+  $("body").innerHTML = html;
+  $("panel").classList.toggle("wide", wide);
+  $("panel").showModal();
+}
+$("close").onclick = () => $("panel").close();
+$("panel").onclose = () => $("body").replaceChildren();
+$("about").onclick = () =>
+  show(
+    `<small>CHRONOS　/　02</small><h2>穿行于邻近恒星之间</h2><p>滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。采用静态三维坐标，颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a><br><a href="./orrery/">开启第一代太阳系仪 →</a>`,
+  );
+function coords(q) {
+  const fixed = {
+    M42: "83.8221 -5.3911",
+    M31: "10.6847 +41.2688",
+    M45: "56.75 +24.1167",
+    M1: "83.6331 +22.0145",
+  };
+  if (fixed[q]) return fixed[q];
+  const [x, y, z] = pos(selected),
+    ra = ((Math.atan2(y, x) * 360) / tau + 360) % 360,
+    dec = (Math.atan2(z, Math.hypot(x, y)) * 360) / tau;
+  return ra.toFixed(7) + " " + dec.toFixed(7);
+}
+function atlas(target = "M42") {
+  show(
+    '<small>ALADIN LITE　/　CDS</small><h2>深空观测</h2><div id="targets"></div><iframe title="Aladin Lite 真实天空巡天影像"></iframe><div>从地球方向观测 · 影像由 CDS 在线加载　<a id="out" target="_blank" rel="noopener">单独打开 ↗</a></div>',
+    true,
+  );
+  function view(q) {
+    let u =
+      "https://aladin.cds.unistra.fr/AladinLite/?target=" +
+      encodeURIComponent(coords(q)) +
+      "&fov=" +
+      (q === target && q.startsWith("HIP") ? 0.18 : 2);
+    $("out").href = u;
+    $("body").querySelector("iframe").src = u;
+  }
+  for (let [n, k] of [
+    ["猎户座大星云", "M42"],
+    ["仙女座星系", "M31"],
+    ["昴星团", "M45"],
+    ["蟹状星云", "M1"],
+  ])
+    button("targets", n, () => view(k));
+  view(target);
+}
+$("browse").onclick = () => atlas();
+$("details").onclick = () => {
+  if (!selected) return;
+  let s = selected;
+  show('<small>STELLAR RECORD</small><h2 id="title"></h2><p id="record"></p><div id="more"></div>');
+  $("title").textContent = label(s);
+  $("record").textContent =
+    [s[0], id(s), "HYG " + s[2], s[7] || "未知光谱"].filter(Boolean).join("　") +
+    "。日心坐标（光年） " +
+    pos(s).map(fmt).join(" / ") +
+    "。绝对星等 " +
+    s[6] +
+    "。" +
+    (s[2] ? "按星表距离估算，现在到达太阳附近的星光已传播约 " + fmt(dist(s)) + " 年。" : "");
+  if (s[2] && s[1]) {
+    button("more", "查看所在天区 ↗", () => atlas(id(s)));
+    let l = document.createElement("a");
+    l.href = "https://simbad.cds.unistra.fr/simbad/sim-id?Ident=" + encodeURIComponent(id(s));
+    l.textContent = "SIMBAD ↗";
+    l.target = "_blank";
+    l.rel = "noopener";
+    $("more").append(l);
+  }
+  if (!s[2]) button("more", "进入太阳系仪", () => (location.href = "./orrery/"));
+};
+function zoom(k) {
+  if (flight) {
+    center = pos(selected);
+    flight = null;
+  }
+  goal = Math.max(0.00035, Math.min(5500, goal * k));
+  moving = 1;
+}
+$("plus").onclick = () => zoom(0.45);
+$("minus").onclick = () => zoom(2.2);
+$("home").onclick = () => {
+  if (stars.length) {
+    select(stars[0]);
+    flight.end = 45;
+  }
+};
+$("fly").onclick = () => selected && select(selected, !travel);
+function toggle() {
+  quiet = !quiet;
+  document.body.classList.toggle("quiet", quiet);
+  moving = 1;
+}
+$("mute").onclick = toggle;
+onkeydown = (e) => {
+  if (e.key === "Escape" && quiet) toggle();
+};
+let touches = new Map(),
+  drag = 0;
+function gap() {
+  let [p, q] = touches.values();
+  return Math.hypot(p.x - q.x, p.y - q.y);
+}
+canvas.onpointerdown = (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId, e);
+  drag = touches.size > 1 ? 100 : 0;
+  $("results").hidden = true;
+  $("query").blur();
+};
+canvas.onpointermove = (e) => {
+  let p = touches.get(e.pointerId);
+  if (!p) return;
+  let prev = touches.size === 2 ? gap() : 0;
+  touches.set(e.pointerId, e);
+  if (prev) {
+    zoom(prev / Math.max(1, gap()));
+    return;
+  }
+  let dx = e.x - p.x,
+    dy = e.y - p.y;
+  drag += Math.abs(dx) + Math.abs(dy);
+  yaw -= dx * 0.005;
+  pitch = Math.max(-1.55, Math.min(1.55, pitch + dy * 0.005));
+  moving = 1;
+};
+canvas.onpointercancel = (e) => touches.delete(e.pointerId);
+canvas.onpointerup = (e) => {
+  touches.delete(e.pointerId);
+  if (drag > 6) return;
+  if (quiet) return toggle();
+  let best = 22,
+    s;
+  for (let p of points) {
+    let d = Math.hypot(p.x - e.x, p.y - e.y);
+    if (d < best) {
+      s = p;
+      best = d;
+    }
+  }
+  if (s) select(s, s === selected && !travel);
+};
+canvas.onwheel = (e) => {
+  e.preventDefault();
+  zoom(Math.exp(e.deltaY * 0.002));
+};
+// Fractal noise for an illustrative photosphere. Not a telescope image.
+let seed = 21213,
+  random = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
+  grid = Float32Array.from({ length: 65536 }, random);
+function noise(x, y) {
+  let i = Math.floor(x),
+    j = Math.floor(y),
+    u = x - i,
+    v = y - j;
+  i = (i + j * 256) & 65535;
+  return (
+    ((1 - u) * grid[i] + u * grid[(i + 1) & 65535]) * (1 - v) +
+    v * ((1 - u) * grid[(i + 256) & 65535] + u * grid[(i + 257) & 65535])
+  );
+}
+let texture, body;
+function surface(s, x, y, r) {
+  if (body !== s) {
+    body = s;
+    texture = document.createElement("canvas");
+    texture.width = texture.height = 480;
+    let c = texture.getContext("2d"),
+      p = c.createImageData(480, 480),
+      rgb = palette[color(s)]
+        .slice(1)
+        .match(/../g)
+        .map((v) => parseInt(v, 16));
+    for (let i = 0; i < 480; i++)
+      for (let j = 0; j < 480; j++) {
+        let a = (i - 240) / 240,
+          b = (j - 240) / 240,
+          z = 1 - a * a - b * b;
+        if (z < 0) continue;
+        let f = Math.sqrt(z),
+          u = 120 + a * 13 + f * 1.5 + (s[2] % 50),
+          v = 120 + b * 13 + noise(u, 70) * 1.3;
+        let n = noise(u, v) * 0.41 + noise(u * 4, v * 4) * 0.26 + noise(u * 14, v * 14) * 0.33,
+          k = 4 * (i + j * 480);
+        for (let l = 0; l < 3; l++)
+          p.data[k + l] =
+            rgb[l] * (0.49 + f * 0.55) * (0.3 + n * 1.45) + Math.max(0, n - 0.53) * 260;
+        p.data[k + 3] = 255;
+      }
+    c.putImageData(p, 0, 0);
+  }
+  ctx.drawImage(sprite[color(s)], x - r * 6, y - r * 6, 12 * r, 12 * r);
+  ctx.drawImage(texture, x - r, y - r, r * 2, r * 2);
+}
+function draw(ms) {
+  requestAnimationFrame(draw);
+  if (!selected || ms - last < 23) return;
+  let dt = Math.min(65, ms - last);
+  last = ms;
+  if (flight) {
+    let f = flight,
+      q = Math.min(1, (ms - f.start) / 2600),
+      k = q * q * (3 - 2 * q);
+    center = f.to.map((v, i) => v * k + f.from[i] * (1 - k));
+    scale = goal =
+      f.zoom * (f.end / f.zoom) ** k +
+      Math.hypot(...f.to.map((v, i) => v - f.from[i])) * Math.sin(k * Math.PI) * 0.45;
+    if (q === 1) flight = null;
+    moving = 1;
+  }
+  if (Math.abs(goal - scale) > scale * 0.0001) {
+    scale += (goal - scale) * 0.15;
+    moving = 1;
+  }
+  if (quiet && !touches.size) {
+    yaw += dt * 0.000042;
+    moving = 1;
+  }
+  if (!moving) return;
+  moving = 0;
+  let sy = Math.sin(yaw),
+    cyaw = Math.cos(yaw),
+    sp = Math.sin(pitch),
+    cp = Math.cos(pitch),
+    focal = Math.min(w, h) * 1.03;
+  ctx.fillStyle = "#030711";
+  ctx.fillRect(0, 0, w, h);
+  let halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.7);
+  halo.addColorStop(0, "#101e33");
+  halo.addColorStop(1, "#01030a");
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, w, h);
+  points.length = 0;
+  let labels = [],
+    disc;
+  for (let s of stars) {
+    let x = s[3] - center[0],
+      y = s[4] - center[1],
+      z = s[5] - center[2],
+      v = x * sy + y * cyaw,
+      d = scale + v * cp + z * sp;
+    if (d < 0.00001) continue;
+    let X = cx + (focal * (x * cyaw - y * sy)) / d,
+      Y = cy - (focal * (z * cp - v * sp)) / d;
+    if (X < 0 || X > w || Y < 0 || Y > h) continue;
+    s.x = X;
+    s.y = Y;
+    points.push(s);
+    let sep = Math.hypot(x * cyaw - y * sy, z * cp - v * sp, d),
+      mag = s[6] + 5 * Math.log10(sep / 32.6156);
+    let r = Math.min(36, Math.max(1.65, 14 * Math.pow(0.79, mag)));
+    if (s === selected && sep < 0.011) {
+      disc = [s, X, Y, Math.max(8, Math.min(w, h) * 0.16 * (0.0005 / sep) ** 0.65)];
+      continue;
+    }
+    if (s === selected) r = Math.max(24, r);
+    ctx.globalAlpha = Math.max(0.21, Math.min(1, 1.4 - mag * 0.092));
+    ctx.drawImage(sprite[color(s)], X - r, Y - r, r * 2, r * 2);
+    if (s === selected || cn[s[0]] || (s[0] && r > 10)) labels.push(s);
+  }
+  ctx.globalAlpha = 1;
+  if (disc) {
+    surface(...disc);
+    points = points.filter(
+      (p) => p === selected || Math.hypot(p.x - disc[1], p.y - disc[2]) > disc[3],
+    );
+    labels = labels.filter((p) => Math.hypot(p.x - disc[1], p.y - disc[2]) > disc[3] + 35);
+  }
+  if (!quiet) {
+    labels.sort((a, b) => (a === selected ? -1 : b === selected ? 1 : !!cn[b[0]] - !!cn[a[0]]));
+    let boxes = [];
+    ctx.font = "12px system-ui";
+    for (let s of labels) {
+      let x = s.x,
+        y = s.y;
+      if (s === selected && disc) continue;
+      if (
+        y < 100 ||
+        y > h - 110 ||
+        x > w - 80 ||
+        x < 15 ||
+        (x < w * 0.33 && y > h - 365) ||
+        boxes.some((b) => Math.abs(b[0] - x) < 100 && Math.abs(b[1] - y) < 35)
+      )
+        continue;
+      if (s === selected) {
+        ctx.strokeStyle = "#efce91";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, 14, 0, tau);
+        ctx.stroke();
+      }
+      ctx.fillStyle = s === selected ? "#ffdda9" : "#a5bed9";
+      ctx.fillText(label(s), x + 19, y + 4);
+      boxes.push([x, y]);
+      if (boxes.length >= 14) break;
+    }
+  }
+  $("dist").textContent = flight
+    ? "航行中 …"
+    : "视距 " + (scale < 0.011 ? fmt(scale * 63241) + " AU · 示意" : fmt(scale) + " 光年");
+}
+requestAnimationFrame(draw);
+async function load() {
+  let data = await Promise.allSettled(
+    Array.from({ length: 12 }, async (_, i) => {
+      let r = await fetch("./data/" + String(i).padStart(2, "0") + ".json");
+      if (!r.ok) throw Error();
+      return r.json();
+    }),
+  );
+  for (let d of data)
+    if (d.status === "fulfilled")
+      for (let s of d.value) {
+        s.key = (label(s) + " " + s[0] + " " + id(s) + " HYG" + s[2])
+          .replace(/\s/g, "")
+          .toLowerCase();
+        stars.push(s);
+      }
+  if (!stars.length || stars[0][2] !== 0) {
+    $("code").textContent = "星表加载失败，请刷新";
+    return;
+  }
+  $("count").textContent =
+    stars.length.toLocaleString() +
+    " 颗恒星" +
+    (stars.length === 16111 ? " · HYG 4.1" : " · 部分数据未载入");
+  for (let n of [
+    "Sol",
+    "Proxima Centauri",
+    "Sirius",
+    "Vega",
+    "Betelgeuse",
+    "Polaris",
+    "Deneb",
+    "Antares",
+    "Rigel",
+    "Arcturus",
+  ]) {
+    let s = stars.find((t) => t[0] === n);
+    if (s) button("route", label(s), () => select(s));
+  }
+  select(stars[0]);
+  flight = null;
+  moving = 1;
+}
+load();

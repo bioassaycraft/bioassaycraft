@@ -1,13 +1,50 @@
-<!doctype html><html lang="zh"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Chronos · 太阳系仪</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#050a13;color:#ede8dc;font:13px system-ui;--g:#edc994;color-scheme:dark}canvas{position:fixed;inset:0;touch-action:none;width:100%;height:100%}header,footer{position:fixed;left:4%;right:4%;display:flex;align-items:center;justify-content:space-between}header{top:max(22px,env(safe-area-inset-top));align-items:start}footer{bottom:max(20px,env(safe-area-inset-bottom));gap:12px;flex-wrap:wrap}h1{font:26px Georgia;letter-spacing:6px;margin:0 0 7px}small{font-size:11px;letter-spacing:2px;color:var(--g)}button,select,input{font:inherit;color:inherit;background:none;border:none;padding:10px 9px;cursor:pointer;max-width:100%}select,option,dialog{background:#0a1421}button:hover,button.on,select{color:var(--g)}nav,section{display:flex;align-items:center;gap:3px;background:#09121de0;border:1px solid #d5e3ff26;border-radius:24px;padding:3px 7px}button{min-width:34px}#line{width:100%;padding:0;height:16px;accent-color:var(--g)}dialog{border:1px solid #ffffff38;border-radius:18px;line-height:1.9;max-width:min(400px,90%);padding:24px}dialog::backdrop{background:#01040a99}#stamp{font:19px Georgia;letter-spacing:1px}#hint{position:fixed;top:104px;left:4%;color:#adbdcc;line-height:1.9;pointer-events:none}body.silent header,body.silent footer,body.silent #hint{display:none}#pause{font-size:16px}#date{width:135px;padding:6px} @media(max-width:700px){h1{font-size:18px;letter-spacing:3px}small{font-size:9px;letter-spacing:1px}button,select{padding:9px 5px;font-size:12px}nav,section{padding:2px 4px}#hint{top:79px;font-size:11px}footer{gap:6px}#stamp{font-size:15px}footer section:last-child{width:100%;justify-content:space-around}#date{width:120px}header{flex-wrap:wrap}}
-</style>
-<canvas id="c"></canvas>
-<header><div><h1>CHRONOS</h1><small>太阳系仪　 /　NO. 01</small></div><nav><button id="mode">星夜</button><button id="quiet">静观</button><button id="save">留影</button><button id="info">?</button></nav></header>
-<div id="hint">拖动旋转 · 点选行星 · 双击复位</div>
-<footer><input aria-label="时间轴，前后各五年" type=range id=line min=-1826 max=1826 step=.01 value=0>
-<div><div id=stamp></div><small id=rate></small></div>
-<section><input type=date id=date min=1800-01-01 max=2200-12-31><button id=now>此刻</button></section>
-<section><select aria-label="跟随" id=focusBody><option>全景</option></select><button id=scale>压缩</button><button id=minus>−</button><button id=plus>＋</button><button id=back>逆行</button><button id=pause>Ⅱ</button><select id=speed aria-label="流速"><option value="0.000011574074074">实时</option><option value=".25">6时/秒</option><option value="2" selected>2天/秒</option><option value="10">10天/秒</option><option value="60">60天/秒</option></select></section></footer>
-<dialog id=help><small>CHRONOS　/　使用说明</small><p>拖动画面改变视角，滚轮或双指缩放。点行星跟随，双击回到全景。静观时轻点恢复。留影保存当前画面。</p><p>点击「星夜」切换黄铜与织光。织光连接过去约八年的地球和金星，形成五瓣轨迹。点击「此刻」同步设备时间，日期和时钟均为 UTC。拖动时间轴会暂停，逆行只改变播放方向。</p><p>天体位置由 Astronomy Engine 计算。压缩模式以非线性距离展开内行星，等距模式按真实距离比例投影。轨道线为参考椭圆，外观、星空、天体大小与地月间距均为艺术示意。</p><button onclick="help.close()">返回星空　↗</button></dialog>
-<script src="sky.js"></script><script src="app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Chronos 2.0 · 星际漫游</title>
+    <link rel="stylesheet" href="./atlas.css" />
+  </head>
+  <body>
+    <canvas id="sky" aria-label="可旋转缩放的三维恒星图"></canvas>
+    <header>
+      <div class="logo"><i></i>CHRONOS<small>02　/　星际漫游</small></div>
+      <div class="search">
+        <input
+          id="query"
+          aria-label="搜索星名或星表编号"
+          placeholder="搜索恒星 · HIP / HYG"
+          autocomplete="off"
+        />
+        <div id="results" hidden></div>
+      </div>
+      <nav>
+        <button id="browse">深空观测</button><button id="mute">静观</button
+        ><button id="about">?</button>
+      </nav>
+    </header>
+    <main>
+      <small id="code">HYG　/　正在加载星表</small>
+      <h1 id="name"></h1>
+      <div id="sub"></div>
+      <div id="facts"></div>
+      <div class="actions">
+        <button id="fly">飞近　↗</button><button id="details">观测资料</button>
+      </div>
+    </main>
+    <aside>
+      <button id="home" title="回到太阳">☉</button><button id="plus">＋</button
+      ><button id="minus">−</button>
+    </aside>
+    <footer>
+      <div id="route"></div>
+      <div class="status"><span id="count"></span><span id="dist"></span></div>
+    </footer>
+    <dialog id="panel">
+      <button id="close" aria-label="关闭">×</button>
+      <div id="body"></div>
+    </dialog>
+    <script type="module" src="./atlas.js"></script>
+  </body>
+</html>
