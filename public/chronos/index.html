@@ -3,13 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Chronos 2.1 · 星际漫游</title>
+    <title>Chronos 3.0 · 星际漫游</title>
+    <link rel="stylesheet" href="./vendor/leaflet.css" />
     <link rel="stylesheet" href="./atlas.css" />
   </head>
   <body>
     <canvas id="sky" aria-label="可旋转缩放的三维恒星图"></canvas>
     <header>
-      <div class="logo"><i></i>CHRONOS<small>02　/　归途</small></div>
+      <div class="logo"><i></i>CHRONOS<small>03　/　星际漫游</small></div>
       <div class="search">
         <input
           id="query"
@@ -28,6 +29,10 @@
       <button id="audio" aria-label="播放或暂停">▷</button><button id="song"></button
       ><button id="skip" aria-label="下一首">▷│</button>
     </section>
+    <section id="modes">
+      <button id="ground">地表</button><button id="system">太阳系</button
+      ><button id="galaxy">星海</button><button id="drift">漂浮</button>
+    </section>
     <main>
       <small id="code">HYG　/　正在加载星表</small>
       <h1 id="name"></h1>
@@ -43,6 +48,34 @@
       ><button id="minus">−</button>
     </aside>
     <footer>
+      <div id="solarbar">
+        <input
+          type="date"
+          id="epoch"
+          min="1800-01-01"
+          max="2200-12-31"
+          aria-label="UTC 日期"
+        /><select id="rate" aria-label="时间速度">
+          <option value="-1">此刻</option>
+          <option value="0">暂停</option>
+          <option value="1">1 天/秒</option>
+          <option value="15">15 天/秒</option>
+          <option value="100">100 天/秒</option></select
+        ><button id="metric">压缩</button>
+      </div>
+      <div id="picks"></div>
+      <div id="years">
+        <button id="zero">J2000</button
+        ><input
+          type="range"
+          min="-10000"
+          max="10000"
+          step="10"
+          value="0"
+          id="shift"
+          aria-label="距 J2000 年数"
+        /><span id="period">恒星历元</span>
+      </div>
       <div id="route"></div>
       <div class="status"><span id="count"></span><span id="dist"></span></div>
     </footer>
@@ -50,6 +83,8 @@
       <button id="close" aria-label="关闭">×</button>
       <div id="body"></div>
     </dialog>
+    <script src="./orrery/sky.js"></script>
+    <script src="./vendor/leaflet.js"></script>
     <script type="module" src="./atlas.js"></script>
   </body>
 </html>

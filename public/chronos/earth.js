@@ -146,3 +146,16 @@ export function earth(ctx, x, y, r, ms, dragging) {
   ctx.fill();
   ctx.drawImage(globe, x - r, y - r, r * 2, r * 2);
 }
+export function earthCenter() {
+  return [(lat * 360) / tau, (((((lon * 360) / tau + 180) % 360) + 360) % 360) - 180];
+}
+export function facePlace(y, x) {
+  lat = (y * tau) / 360;
+  lon = (x * tau) / 360;
+  mag = 1;
+  dirty = true;
+  locked = performance.now() + 30000;
+}
+export function factor() {
+  return mag;
+}

@@ -480,3 +480,229 @@ main {
     bottom: 65px;
   }
 }
+#modes {
+  position: fixed;
+  top: 106px;
+  right: var(--edge);
+  display: flex;
+  align-items: center;
+  background: #081120b8;
+  border: var(--line);
+  border-radius: 28px;
+}
+#modes button {
+  font-size: 13px;
+}
+#solarbar,
+#picks,
+#years,
+body.solar #route,
+body.quiet #modes {
+  display: none;
+}
+body.solar #solarbar,
+body.solar #picks,
+body.space #years {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#solarbar,
+#years {
+  justify-content: center;
+}
+#epoch,
+#rate {
+  background: #080f1ccc;
+  border: var(--line);
+  width: auto;
+  border-radius: 20px;
+  padding: 7px;
+  color: inherit;
+  font: inherit;
+}
+#picks {
+  overflow: auto;
+  scrollbar-width: none;
+}
+#shift {
+  accent-color: var(--gold);
+  padding: 0;
+  width: min(260px, 38vw);
+}
+#period {
+  font-size: 11px;
+}
+body.space main,
+body.solar main {
+  bottom: 190px;
+}
+body.space aside,
+body.solar aside {
+  bottom: 190px;
+}
+#map,
+#map3 {
+  height: 46vh;
+  border-radius: 8px;
+  position: relative;
+  overflow: hidden;
+}
+#map:after {
+  content: "＋";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  font: bold 25px system-ui;
+  color: #b24121;
+  text-shadow: 0 0 2px white;
+  z-index: 800;
+}
+#map a {
+  padding: 0;
+  color: #195789;
+}
+#map .leaflet-control-zoom a {
+  background: white;
+  border-radius: 0;
+}
+#mapmsg,
+#googleform {
+  font-size: 12px;
+  color: #c8d0db;
+  margin: 12px 0;
+}
+#sets input,
+#landbar input {
+  width: 125px;
+  padding: 7px;
+}
+#landbar {
+  margin-bottom: 8px;
+}
+#sets button,
+#landbar button {
+  color: var(--gold);
+}
+@media (max-width: 760px) {
+  #modes {
+    left: var(--edge);
+    right: auto;
+    top: 173px;
+  }
+  #modes button {
+    padding: 6px 10px;
+  }
+  body.space main,
+  body.solar main,
+  body.space aside,
+  body.solar aside {
+    bottom: 154px;
+  }
+  #picks button,
+  #years button {
+    font-size: 12px;
+    padding: 7px 9px;
+  }
+  #solarbar,
+  #epoch,
+  #rate {
+    font-size: 12px;
+  }
+  body.solar #facts {
+    font-size: 11px;
+  }
+  #map,
+  #map3 {
+    height: 36vh;
+  }
+  #landbar input {
+    width: 46%;
+  }
+}
+@media (max-height: 650px) {
+  #modes {
+    top: 78px;
+    left: auto;
+    right: 14px;
+  }
+  #player {
+    bottom: 4px;
+  }
+  body.solar #picks,
+  body.space #route {
+    display: none;
+  }
+  body.space main,
+  body.solar main,
+  body.space aside,
+  body.solar aside {
+    bottom: 92px;
+  }
+  body.space footer,
+  body.solar footer {
+    bottom: 48px;
+  }
+}
+.handover {
+  pointer-events: none;
+}
+body {
+  overflow: hidden;
+}
+body.solar #modes,
+body.space #modes {
+  background: #07101ee8;
+}
+@media (max-width: 760px) and (min-height: 651px) {
+  body.solar aside,
+  body.space aside {
+    bottom: 165px;
+  }
+  #sub {
+    max-width: 68vw;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  #facts {
+    font-size: 11px;
+  }
+  #modes {
+    top: 165px;
+  }
+  #player {
+    top: 121px;
+  }
+  #epoch {
+    max-width: 130px;
+  }
+  #solarbar {
+    gap: 2px;
+  }
+  #picks {
+    padding-right: 8px;
+  }
+}
+@media (max-height: 650px) {
+  body.solar #picks {
+    display: flex;
+    position: fixed;
+    top: 136px;
+    right: 10px;
+    max-height: 40vh;
+    overflow: auto;
+    flex-direction: column;
+    background: #07101ee8;
+    gap: 1px;
+  }
+  body.solar aside {
+    right: 84px;
+    bottom: 76px;
+  }
+  #picks button {
+    padding: 6px 10px;
+  }
+}
