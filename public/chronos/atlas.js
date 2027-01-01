@@ -344,7 +344,7 @@ $("close").onclick = () => $("panel").close();
 $("panel").onclose = () => $("body").replaceChildren();
 $("about").onclick = () =>
   show(
-    `<small>CHRONOS　/　03</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机经过七颗恒星，约 108 秒后回家。漫游只看远景，点「飞近」可单独查看模拟表面。点「停留」结束自动航程。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
+    `<small>CHRONOS　/　04</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机经过七颗恒星，约 108 秒后回家。漫游只看远景，点「飞近」可单独查看模拟表面。点「停留」结束自动航程。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>可点选恒星来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><p>WebGL2 设备另按视野载入 Gaia Sky DR3 Weeny 星表的 1,048,576 条记录（2016 历元，仅作三维背景，不参与点选和年代推演）。银河远景来自 NASA SVS / Ernie Wright 的 Deep Star Maps 2020，按天球方向投影，经滤波和亮度处理，不表示三维尘埃。星色与光晕为视觉近似。</p><a href="https://svs.gsfc.nasa.gov/4851/" target="_blank" rel="noopener">NASA 全天图 ↗</a><a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia / DPAC ↗</a><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
   );
 function coords(q) {
   const fixed = {
@@ -680,6 +680,7 @@ function paint(dt, ms) {
     highlight: homeMode || drifting ? -1 : focusStar.gpuIndex,
     earth: showEarth,
     inspect: !looking && !trip,
+    epoch: delta,
   });
   if (accelerated) ctx.clearRect(0, 0, w, h);
   else {
@@ -850,7 +851,7 @@ async function load() {
   }
   $("count").textContent =
     stars.length.toLocaleString() +
-    " 颗恒星" +
+    " 颗可选恒星" +
     (stars.length === 16111 ? " · HYG 4.1" : " · 部分数据未载入");
   gpu?.catalogue(stars, palette, color);
   home(true);

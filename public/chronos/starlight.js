@@ -1,3 +1,4 @@
+import { depth } from "./depth.js";
 // Single GPU point pass. Positions are in HYG equatorial light-years.
 // 2D overlay and GPU share the same off-axis perspective and CSS pixel units.
 const vertex = `#version 300 es
@@ -24,13 +25,13 @@ void main(){
   vec2 xy=screen.zw+lens.x*p.xy/p.z*vec2(1.,-1.);
   gl_Position=vec4((xy/screen.xy*2.-1.)*vec2(1.,-1.),0.,1.);
   float mag=absoluteMag+5.*log2(max(.00001,d)/32.6156)*.30103;
-  float light=exp2(-.32*(mag-2.));
-  float r=clamp(11.*sqrt(light),1.8,39.);
+  float light=exp2(-.45*(mag-2.));
+  float r=clamp(12.*sqrt(light),1.45,47.);
   if(gl_VertexID==highlight) r=max(r,19.);
   size=min(lens.z,2.*r*lens.y);
   gl_PointSize=size;
   hue=tint;
-  strength=clamp(.11+1.6*light,.12,1.3);
+  strength=clamp(.06+1.8*light,.075,1.25);
 }`;
 const fragment = `#version 300 es
 precision highp float;
@@ -43,9 +44,9 @@ void main(){
   float d=length(p);
   if(d>1.) discard;
   float core=exp(-d*d*min(135.,.45*size*size));
-  float halo=exp(-6.7*d)*.47;
+  float halo=exp(-6.7*d)*.36;
   float rays=exp(-min(abs(p.x),abs(p.y))*65.-d*5.)*.12*smoothstep(24.,65.,size);
-  vec3 rgb=mix(hue,vec3(1.),.58)*core+hue*(halo+rays);
+  vec3 rgb=mix(hue,vec3(1.),.45)*core+hue*(halo+rays+.055*exp(-3.5*d)*smoothstep(32.,80.,size));
   rgb*=strength*(1.-smoothstep(.8,1.,d)); outColor=vec4(rgb,max(rgb.r,max(rgb.g,rgb.b)));
 }`;
 
@@ -61,6 +62,7 @@ export function skyLayer(overlay, invalidate) {
     powerPreference: "low-power",
   });
   if (!gl) return null;
+  let deep;
   let program,
     buffer,
     uniform,
@@ -112,6 +114,7 @@ export function skyLayer(overlay, invalidate) {
   }
   try {
     init();
+    deep = depth(gl, invalidate);
   } catch (error) {
     console.warn(error);
     return null;
@@ -124,6 +127,7 @@ export function skyLayer(overlay, invalidate) {
   });
   layer.addEventListener("webglcontextrestored", () => {
     init();
+    deep.restore();
     layer.hidden = false;
     invalidate();
   });
@@ -143,7 +147,7 @@ export function skyLayer(overlay, invalidate) {
       });
       if (!gl.isContextLost()) upload();
     },
-    draw({ w, h, cx, cy, dpr, focal, sy, cyaw, sp, cp, eye, highlight, earth, inspect }) {
+    draw({ w, h, cx, cy, dpr, focal, sy, cyaw, sp, cp, eye, highlight, earth, inspect, epoch }) {
       if (!count || layer.hidden || gl.isContextLost()) return false;
       if (layer.width !== overlay.width || layer.height !== overlay.height) {
         layer.width = overlay.width;
@@ -153,17 +157,10 @@ export function skyLayer(overlay, invalidate) {
           "radial-gradient(circle at " + cx + "px " + cy + "px,#0c192c,#02050e 78%)";
       }
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniformMatrix3fv(uniform.basis, false, [
-        cyaw,
-        -sy * sp,
-        sy * cp,
-        -sy,
-        -cyaw * sp,
-        cyaw * cp,
-        0,
-        cp,
-        sp,
-      ]);
+      const basis = [cyaw, -sy * sp, sy * cp, -sy, -cyaw * sp, cyaw * cp, 0, cp, sp];
+      deep.draw({ basis, w, h, cx, cy, focal, dpr, eye, epoch });
+      gl.useProgram(program);
+      gl.uniformMatrix3fv(uniform.basis, false, basis);
       gl.uniform3fv(uniform.origin, eye);
       gl.uniform4f(uniform.screen, w, h, cx, cy);
       gl.uniform3f(uniform.lens, focal, dpr, limit);

@@ -55,7 +55,14 @@ function corridor(pool, visited, origin, facing, count, rng) {
           length = drift.length(),
           unit = drift.normalize();
         const alignment = heading.dot(unit);
+        // J2000 north galactic pole in the same equatorial frame as HYG.
+        // Alternate dense-band and open-sky legs without a hard camera lock.
+        const latitude = Math.abs(-0.86766615 * unit.x - 0.19807637 * unit.y + 0.45598378 * unit.z);
+        const scenery = i % 4 === 3 ? Math.abs(latitude - 0.55) : latitude;
+        const brightness = Math.max(0, Math.min(1, (s[6] - 1) / 7));
         const score =
+          0.64 * scenery +
+          0.23 * brightness +
           2.8 * (1 - alignment) +
           Math.abs(Math.log(Math.max(0.0001, length) / 32)) +
           Math.max(0, Math.abs(unit.z) - 0.85) * 8 +
