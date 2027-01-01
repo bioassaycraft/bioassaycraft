@@ -1072,7 +1072,7 @@ function openBirth(resume) {
   const date = Date.now(),
     year = new Date(date).getUTCFullYear();
   show(
-    '<small>LIGHT YEARS　/　光行时间</small><h2>与你同龄的星光</h2><p>此刻抵达地球的光，哪一束在你出生那年出发？</p><label for="born">出生年份</label><input id="born" placeholder="输入四位年份" type="text" inputmode="numeric" maxlength="4" autocomplete="off"><p id="summary" role="status"></p><button id="visit" hidden>进入探索　↗</button><div id="matches"></div><p class="note" id="scope"></p>',
+    '<small>LIGHT YEARS　/　光行时间</small><h2>与你同龄的星光</h2><p>此刻抵达地球的光，哪一束在你出生那年出发？</p><label for="born">出生年份</label><div class="birth-entry"><input id="born" placeholder="四位年份" type="text" inputmode="numeric" maxlength="4" autocomplete="off"><button id="visit" disabled>进入探索 ↗</button></div><p id="summary" role="status"></p><div id="matches"></div><p class="note" id="scope"></p>',
   );
   const input = $("born"),
     list = $("matches"),
@@ -1085,7 +1085,7 @@ function openBirth(resume) {
     const value = input.value.trim(),
       y = Number(value);
     list.replaceChildren();
-    visit.hidden = true;
+    visit.disabled = true;
     if (!value) {
       summary.textContent = "";
       return;
@@ -1110,7 +1110,7 @@ function openBirth(resume) {
       ? y + " 年 · " + records.length + " 条匹配记录，按距离排列"
       : "当前星表中没有匹配记录。";
     if (!nearbyStars || stars.length < 16111) summary.textContent += "（仅已加载的星表）";
-    visit.hidden = !records.length;
+    visit.disabled = !records.length;
     visit.onclick = () =>
       selectIndex(resume && value === birthYear && birthIndex < records.length ? birthIndex : 0);
     records.forEach(({ s, ly }, i) => {
@@ -1123,7 +1123,7 @@ function openBirth(resume) {
   }
   input.oninput = filter;
   input.onkeydown = (e) => {
-    if (e.key === "Enter" && !e.isComposing && !visit.hidden) visit.click();
+    if (e.key === "Enter" && !e.isComposing && !visit.disabled) visit.click();
   };
   filter();
   if (!resume) {

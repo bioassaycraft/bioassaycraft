@@ -785,8 +785,15 @@ body.space #years:not(.open) {
 #siblings button:disabled {
   opacity: 0.4;
 }
+.birth-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 8px;
+}
 #born {
-  margin: 8px 0 0;
+  min-width: 0;
+  padding-inline: clamp(10px, 3vw, 16px);
   letter-spacing: 2px;
   font-variant-numeric: tabular-nums;
 }
@@ -801,8 +808,11 @@ label[for="born"],
 #visit {
   background: var(--gold);
   color: #101920;
-  padding: 10px 18px;
-  margin-bottom: 12px;
+  padding: 8px clamp(10px, 3vw, 18px);
+}
+#visit:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 #matches {
   max-height: min(32dvh, 300px);
