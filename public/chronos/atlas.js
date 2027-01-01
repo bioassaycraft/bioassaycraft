@@ -1,3 +1,5 @@
+import { forward, transfer, voyage } from "./flight.js";
+import { skyLayer } from "./starlight.js";
 import { place } from "./ground.js";
 import { facePlace } from "./earth.js";
 import { earth, initEarth, turn, magnify, resetEarth } from "./earth.js";
@@ -5,7 +7,6 @@ import { initMusic, scene, remaining } from "./music.js";
 let homeMode = true,
   earthInView = true,
   trip = null,
-  leg = 0,
   visited = new Set(),
   planetReady = false;
 initEarth()
@@ -103,6 +104,9 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   moving = 1;
 }
+const gpu = skyLayer(canvas, () => {
+  moving = 1;
+});
 onresize = resize;
 resize();
 let looking = false,
@@ -161,6 +165,7 @@ function shiftYears(keepCamera = false) {
       ? "距太阳 " + fmt(dist(selected)) + " 光年 · 线性推演"
       : "太阳系原点 · " + (delta ? "恒星线性推演" : "星表位置");
   }
+  gpu?.catalogue(stars, palette, color);
   $("period").textContent = delta ? (delta > 0 ? "+" : "") + delta + " 年 · 推演" : "恒星历元";
   moving = 1;
 }
@@ -187,10 +192,7 @@ function select(s, near = false, duration = 0) {
   $("fly").style.display = "";
 
   selected = s;
-  aim(pos(s), near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)), duration || 4400);
-  if (duration && !near && flight.distance > 0.03) {
-    flight.end = Math.min(flight.end, flight.distance * 0.45);
-  }
+  if (!duration) aim(pos(s), near ? 0.0005 : Math.max(4, Math.min(55, dist(s) * 0.18 + 6)), 4400);
   travel = near;
   $("code").textContent = id(s) + "　/　" + (s[7] || "光谱未知");
   $("name").textContent = label(s);
@@ -203,7 +205,7 @@ function select(s, near = false, duration = 0) {
 }
 function cancelTrip() {
   trip = null;
-  leg = 0;
+
   $("wander").textContent = "随光漫游";
 }
 function home(initial = false) {
@@ -253,34 +255,27 @@ function wander() {
   const seconds = remaining();
   const length = seconds >= 38 ? seconds - 10 : 98;
   const total = Math.max(1, Math.round(length / 14));
-  const section = (length * 1000) / total;
-
-  let pool = stars.filter(
+  const pool = stars.filter(
     (s) => s[0] && s[2] && s !== selected && s[0].match(/^[A-Z][a-z]/) && dist(s) < 1800,
   );
   if (!pool.length) return;
-  trip = () => {
-    if (leg === total) {
-      home();
-      $("facts").textContent = "欢迎回家。刚才经过了 " + total + " 颗恒星。";
-      return;
-    }
-    let choices = pool.filter((s) => !visited.has(s[2]));
-    if (!choices.length) {
-      visited.clear();
-      choices = pool;
-    }
-    let s = choices[Math.floor(Math.random() * choices.length)];
-    visited.add(s[2]);
-    leg++;
-    select(s, false, section);
-    scene(leg === 1 ? "启程" : "远行");
-    $("wander").textContent = "停留 · " + leg + "/" + total;
-    $("facts").textContent = "距家 " + fmt(dist(s)) + " 光年　·　" + s[7];
-    const year = new Date().getFullYear() - Math.round(dist(s));
-    flight.caption = "今天抵达地球的星光，约在 " + year + " 年出发。";
-  };
-  trip();
+  const depart = homeMode && !flight;
+  const view = camera();
+  const used = new Set(visited);
+  trip = voyage({ ...view, pool, visited: used, count: total, seconds: length, depart });
+  flight = { ...trip, start: performance.now(), index: -1 };
+  advance(flight.start);
+}
+function announce(f, i) {
+  const s = f.stars[i];
+  f.index = i;
+  visited.add(s[2]);
+  select(s, false, f.duration);
+  scene(i === 0 ? "启程" : "远行");
+  $("wander").textContent = "停留 · " + (i + 1) + "/" + f.stars.length;
+  $("facts").textContent = "距家 " + fmt(dist(s)) + " 光年　·　" + s[7];
+  const year = new Date().getFullYear() - Math.round(dist(s));
+  f.caption = "今天抵达地球的星光，约在 " + year + " 年出发。";
 }
 $("wander").onclick = wander;
 initMusic(show);
@@ -486,6 +481,7 @@ $("mute").onclick = toggle;
 onkeydown = (e) => {
   if (e.key === "Escape" && quiet) toggle();
 };
+let picking = false;
 let touches = new Map(),
   drag = 0;
 function gap() {
@@ -530,6 +526,11 @@ canvas.onpointerup = (e) => {
   if (quiet) return toggle();
 
   if (homeMode) return;
+  if (gpu && (flight || drifting)) {
+    picking = true;
+    paint(0, performance.now());
+    picking = false;
+  }
   let best = 22,
     s;
   for (let p of points) {
@@ -594,69 +595,40 @@ function surface(s, x, y, r) {
   ctx.drawImage(texture, x - r, y - r, r * 2, r * 2);
 }
 let lastEarth = 0;
-// Keep the eye fixed during the turn. Then travel along the new sightline.
-// Logarithmic distance keeps the last few AU visible on multi-light-year trips.
-function forward(a, b) {
-  return [Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b), Math.sin(b)];
+function camera() {
+  const axis = forward(yaw, pitch);
+  return { eye: center.map((x, i) => x - scale * axis[i]), yaw, pitch, focus: scale };
 }
 function aim(to, end, duration) {
-  const axis = forward(yaw, pitch);
-  const eye = center.map((v, i) => v - scale * axis[i]);
-  const [x, y, z] = to.map((v, i) => v - eye[i]);
-  const distance = Math.hypot(x, y, z);
-  const angle = Math.atan2(x, y) - yaw;
-  const pan = distance ? Math.atan2(Math.sin(angle), Math.cos(angle)) : 0;
-  const tilt = distance ? Math.atan2(z, Math.hypot(x, y)) - pitch : 0;
-  flight = {
-    eye,
-    to,
-    end,
-    duration,
-    distance,
-    yaw,
-    pitch,
-    pan,
-    tilt,
-    zoom: scale,
-    start: performance.now(),
-    turn: Math.min(0.36, Math.hypot(pan, tilt) * 0.16),
-  };
+  flight = { ...transfer({ ...camera(), to, end, duration }), start: performance.now() };
   moving = 1;
 }
-function smooth(t) {
-  return t * t * (3 - 2 * t);
-}
 function advance(ms) {
-  const f = flight,
-    t = Math.max(0, Math.min(1, (ms - f.start) / f.duration));
-  const a = f.turn ? smooth(Math.min(1, t / f.turn)) : 1;
-  yaw = f.yaw + a * f.pan;
-  pitch = f.pitch + a * f.tilt;
-  if (t < f.turn) {
-    const axis = forward(yaw, pitch);
-    scale = goal = f.zoom + (f.distance - f.zoom) * a;
-    center = f.eye.map((v, i) => v + axis[i] * scale);
-  } else {
-    const progress = smooth((t - f.turn) / (1 - f.turn));
-    // Spend more of the journey resolving the disc than crossing empty space.
-    const k = f.end < 0.001 && f.distance > f.end ? 1 - (1 - progress) ** 1.85 : progress;
-    center = f.to.slice();
-    scale = goal = f.distance ? f.distance * (f.end / f.distance) ** k : f.end * k;
-  }
-  if (trip && f.caption && t >= 0.55) {
+  const f = flight;
+  const elapsed = Math.max(0, ms - f.start);
+  const state = f.frame(elapsed);
+  if (f.stars && state.i !== f.index) announce(f, state.i);
+  yaw = state.yaw;
+  pitch = state.pitch;
+  scale = goal = state.focus;
+  const axis = forward(yaw, pitch);
+  center = state.eye.map((v, i) => v + axis[i] * scale);
+  if (f.caption && state.local >= 0.55) {
     $("facts").textContent = f.caption;
     f.caption = null;
   }
-  if (t === 1) {
-    scale = goal = f.end;
+  if (elapsed >= f.duration) {
     flight = null;
-    trip?.();
+    if (f.stars) {
+      home();
+      $("facts").textContent = "欢迎回家。刚才经过了 " + f.stars.length + " 颗恒星。";
+    }
   }
   moving = 1;
 }
 function draw(ms) {
   requestAnimationFrame(draw);
-  if (!selected || ms - last < 23) return;
+  if (!selected || ms - last < (gpu ? 14 : 23)) return;
   let dt = Math.min(65, ms - last);
   last = ms;
   if (flight) advance(ms);
@@ -682,23 +654,51 @@ function draw(ms) {
 
   if (!moving) return;
   moving = 0;
+  paint(dt, ms);
+}
+function paint(dt, ms) {
   let sy = Math.sin(yaw),
     cyaw = Math.cos(yaw),
     sp = Math.sin(pitch),
     cp = Math.cos(pitch),
     focal = Math.min(w, h) * 1.03;
-  ctx.fillStyle = "#030711";
-  ctx.fillRect(0, 0, w, h);
-  let halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.7);
-  halo.addColorStop(0, "#101e33");
-  halo.addColorStop(1, "#01030a");
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, w, h);
+  const eye = camera().eye;
+  const showEarth = earthInView && (homeMode || Math.hypot(...eye) < 0.2);
+  const focusStar = looking ? stars[0] : selected;
+  const accelerated = gpu?.draw({
+    w,
+    h,
+    cx,
+    cy,
+    dpr,
+    focal,
+    sy,
+    cyaw,
+    sp,
+    cp,
+    eye,
+    highlight: homeMode || drifting ? -1 : focusStar.gpuIndex,
+    earth: showEarth,
+    inspect: !looking && !trip,
+  });
+  if (accelerated) ctx.clearRect(0, 0, w, h);
+  else {
+    ctx.fillStyle = "#030711";
+    ctx.fillRect(0, 0, w, h);
+    let halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.7);
+    halo.addColorStop(0, "#101e33");
+    halo.addColorStop(1, "#01030a");
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, h);
+  }
   points.length = 0;
   let labels = [],
     disc,
     globe;
-  for (let s of stars) {
+  // During GPU flight, project only overlays. A tap requests a fresh pick pass.
+  const fast = accelerated && (flight || drifting || homeMode || quiet) && !picking;
+  const visible = fast ? (showEarth ? [stars[0]] : trip ? [] : [selected]) : stars;
+  for (let s of visible) {
     let x = s[3] - center[0],
       y = s[4] - center[1],
       z = s[5] - center[2],
@@ -708,13 +708,13 @@ function draw(ms) {
     let X = cx + (focal * (x * cyaw - y * sy)) / d,
       Y = cy - (focal * (z * cp - v * sp)) / d;
     const sep = Math.hypot(x * cyaw - y * sy, z * cp - v * sp, d);
-    if (s === stars[0] && earthInView && (homeMode || sep < 0.2)) {
+    if (s === stars[0] && showEarth) {
       const radius =
         Math.min(w, h) * (w < 760 ? 0.35 : 0.296) * (0.00036 / Math.max(0.00036, sep)) ** 0.62;
       globe = [X, Y, Math.max(1.6, radius)];
       continue;
     }
-    if (sep < 0.011 && !looking && (!trip || s !== selected)) {
+    if (sep < 0.011 && !looking && !trip) {
       const r = Math.max(3, Math.min(w, h) * 0.16 * (0.0005 / Math.max(0.00035, sep)) ** 0.65);
       if (X > -6 * r && X < w + 6 * r && Y > -6 * r && Y < h + 6 * r) disc = [s, X, Y, r];
       continue;
@@ -726,8 +726,10 @@ function draw(ms) {
     const mag = s[6] + 5 * Math.log10(sep / 32.6156);
     let r = Math.min(36, Math.max(1.65, 14 * Math.pow(0.79, mag)));
     if (!homeMode && !drifting && s === (looking ? stars[0] : selected)) r = Math.max(24, r);
-    ctx.globalAlpha = Math.max(0.21, Math.min(1, 1.4 - mag * 0.092));
-    ctx.drawImage(sprite[color(s)], X - r, Y - r, r * 2, r * 2);
+    if (!accelerated) {
+      ctx.globalAlpha = Math.max(0.21, Math.min(1, 1.4 - mag * 0.092));
+      ctx.drawImage(sprite[color(s)], X - r, Y - r, r * 2, r * 2);
+    }
     if (s === (looking ? stars[0] : selected) || cn[s[0]] || (s[0] && r > 10)) labels.push(s);
   }
   ctx.globalAlpha = 1;
@@ -850,6 +852,7 @@ async function load() {
     stars.length.toLocaleString() +
     " 颗恒星" +
     (stars.length === 16111 ? " · HYG 4.1" : " · 部分数据未载入");
+  gpu?.catalogue(stars, palette, color);
   home(true);
   if (!$("searchBox").hidden) find();
   moving = 1;
