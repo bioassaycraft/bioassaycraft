@@ -100,3 +100,10 @@ export function pace(start, end, from, energy, richness) {
     return from + ((end - from) * (map[j] + (x - j) * (map[j + 1] - map[j]))) / map[steps];
   };
 }
+
+// A sparse cohort must never spill into the general catalogue or repeat a leg.
+export function cohortRoute(rows, current, count, seconds, depart) {
+  const pool = rows.map(({ s }) => s).filter((s) => s !== current);
+  const size = Math.min(count, pool.length);
+  return { pool, count: size, seconds: size < count ? size * 14 + (depart ? 10 : 0) : seconds };
+}

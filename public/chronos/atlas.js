@@ -1,3 +1,4 @@
+import { cohortRoute } from "./passage.js";
 import { forward, transfer, voyage } from "./flight.js";
 import { skyLayer } from "./starlight.js";
 import { place } from "./ground.js";
@@ -301,24 +302,40 @@ function wander() {
   const seconds = remaining();
   const length = seconds >= 38 ? seconds - 10 : 98;
   const total = Math.max(1, Math.round(length / 14));
-  const pool = stars.filter(
-    (s) => s[0] && s[2] && s !== selected && s[0].match(/^[A-Z][a-z]/) && dist(s) < 1800,
-  );
-  if (!pool.length) return;
+  const cohort = birthRows.length > 0;
   const depart = homeMode && !flight;
+  const route = cohort
+    ? cohortRoute(birthRows, selected, total, length, depart)
+    : {
+        count: total,
+        seconds: length,
+        pool: stars.filter(
+          (s) => s[0] && s[2] && s !== selected && s[0].match(/^[A-Z][a-z]/) && dist(s) < 1800,
+        ),
+      };
+  if (!route.pool.length) {
+    $("facts").textContent = birthYear + " 年仅匹配当前这一颗星。再点蛋糕退出筛选。";
+    return;
+  }
   const view = camera();
-  const used = new Set(visited);
-  trip = voyage({ ...view, pool, visited: used, count: total, seconds: length, depart });
-  flight = { ...trip, start: performance.now(), index: -1, lead: depart ? 10000 : 0 };
+  const used = new Set(cohort ? birthVisited : visited);
+  if (cohort && route.pool.filter((s) => !used.has(s[2])).length < route.count) used.clear();
+  trip = voyage({ ...view, ...route, visited: used, depart });
+  flight = { ...trip, cohort, start: performance.now(), index: -1, lead: depart ? 10000 : 0 };
   advance(flight.start);
 }
 function announce(f, i) {
   const s = f.stars[i];
   f.index = i;
-  visited.add(s[2]);
+  (f.cohort ? birthVisited : visited).add(s[2]);
   select(s, false, f.duration);
   scene(i === 0 ? "启程" : "远行");
   $("wander").textContent = "停留 · " + (i + 1) + "/" + f.stars.length;
+  if (f.cohort) {
+    birthIndex = birthRows.findIndex((row) => row.s === s);
+    displayBirth();
+    return;
+  }
   $("facts").textContent = "距家 " + fmt(dist(s)) + " 光年　·　" + s[7];
   const year = new Date().getFullYear() - Math.round(dist(s));
   f.caption = "今天抵达地球的星光，约在 " + year + " 年出发。";
@@ -390,7 +407,7 @@ $("close").onclick = () => $("panel").close();
 $("panel").onclose = () => $("body").replaceChildren();
 $("about").onclick = () =>
   show(
-    `<small>CHRONOS　/　04</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机经过七颗恒星，约 108 秒后回家。漫游只看远景，点「飞近」可单独查看模拟表面。点「停留」结束自动航程。星标跟随正在接近的目标。镜头依乐谱力度、休止和星区疏密微调速度。点时钟可在原视野推演恒星位置，滑杆上推或右移前进，反向回溯，居中暂停。点 J2000 复位。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>可点选恒星来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><p>WebGL2 设备另按视野载入 Gaia Sky DR3 Weeny 星表的 1,048,576 条记录（2016 历元，近距记录另用于同龄星匹配，不参与年代推演）。银河远景来自 NASA SVS / Ernie Wright 的 Deep Star Maps 2020，按天球方向投影，经滤波和亮度处理，不表示三维尘埃。星色与光晕为视觉近似。</p><a href="https://svs.gsfc.nasa.gov/4851/" target="_blank" rel="noopener">NASA 全天图 ↗</a><a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia / DPAC ↗</a><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
+    `<small>CHRONOS　/　04</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。蛋糕点亮时，「随光漫游」只经过同龄星，结束时停在最后一颗。点年份可重选，再点蛋糕退出。普通漫游可从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机经过七颗恒星，约 108 秒后回家。漫游只看远景，点「飞近」可单独查看模拟表面。点「停留」结束自动航程。星标跟随正在接近的目标。镜头依乐谱力度、休止和星区疏密微调速度。点时钟可在原视野推演恒星位置，滑杆上推或右移前进，反向回溯，居中暂停。点 J2000 复位。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>可点选恒星来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><p>WebGL2 设备另按视野载入 Gaia Sky DR3 Weeny 星表的 1,048,576 条记录（2016 历元，近距记录另用于同龄星匹配，不参与年代推演）。银河远景来自 NASA SVS / Ernie Wright 的 Deep Star Maps 2020，按天球方向投影，经滤波和亮度处理，不表示三维尘埃。星色与光晕为视觉近似。</p><a href="https://svs.gsfc.nasa.gov/4851/" target="_blank" rel="noopener">NASA 全天图 ↗</a><a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia / DPAC ↗</a><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
   );
 function coords(q) {
   const fixed = {
@@ -694,7 +711,9 @@ function advance(ms) {
   }
   if (elapsed >= f.duration) {
     flight = null;
-    if (f.stars) {
+    if (f.cohort) {
+      cancelTrip();
+    } else if (f.stars) {
       home();
       $("facts").textContent = "欢迎回家。刚才经过了 " + f.stars.length + " 颗恒星。";
     }
@@ -993,6 +1012,7 @@ async function load() {
 load();
 
 // Birth years stay in page memory only. Load a common index, never a year-specific URL.
+const birthVisited = new Set();
 let birthYear = "",
   birthRows = [],
   birthIndex = 0,
@@ -1000,10 +1020,14 @@ let birthYear = "",
 function visitBirth(index, near = false) {
   if (!birthRows.length) return;
   birthIndex = (index + birthRows.length) % birthRows.length;
-  const { s, ly } = birthRows[birthIndex];
   $("panel").close();
   present();
-  select(s, near);
+  select(birthRows[birthIndex].s, near);
+  displayBirth();
+}
+function displayBirth() {
+  const { s, ly } = birthRows[birthIndex];
+  birthVisited.add(s[2]);
   $("siblings").hidden = false;
   $("cohort").textContent = birthYear + " · " + (birthIndex + 1) + " / " + birthRows.length;
   $("previousStar").disabled = $("nextStar").disabled = birthRows.length === 1;
@@ -1018,7 +1042,31 @@ function visitBirth(index, near = false) {
 $("previousStar").onclick = () => visitBirth(birthIndex - 1);
 $("nextStar").onclick = () => visitBirth(birthIndex + 1);
 $("cohort").onclick = () => openBirth(true);
-$("birthday").onclick = () => openBirth(false);
+function updateBirthday() {
+  const active = !!birthRows.length;
+  const cake = $("birthday");
+  cake.setAttribute("aria-pressed", String(active));
+  cake.title = active ? birthYear + " 年 · 退出同龄星光" : "与你同龄的星光";
+  cake.setAttribute("aria-label", cake.title);
+  $("wander").title = active ? "只在 " + birthYear + " 年的同龄星光中漫游" : "随光漫游";
+}
+$("birthday").onclick = () => {
+  if (!birthRows.length) return openBirth(false);
+  const showing = !$("siblings").hidden;
+  if (trip) {
+    flight = null;
+    cancelTrip();
+  }
+  $("siblings").hidden = true;
+  birthRows = [];
+  birthVisited.clear();
+  updateBirthday();
+  if (showing) {
+    $("facts").textContent = "距太阳 " + fmt(dist(selected)) + " 光年";
+    if (selected.gaia) $("code").textContent = "GAIA DR3　/　近距恒星";
+  }
+  moving = 1;
+};
 function openBirth(resume) {
   setClock(false);
   const date = Date.now(),
@@ -1054,6 +1102,8 @@ function openBirth(resume) {
     const selectIndex = (i) => {
       birthYear = value;
       birthRows = records;
+      birthVisited.clear();
+      updateBirthday();
       visitBirth(i);
     };
     summary.textContent = records.length

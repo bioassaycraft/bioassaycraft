@@ -48,3 +48,26 @@ it("retimes monotonically while preserving endpoints", () => {
   expect(f(30000)).toBeGreaterThan(31500);
   for (let i = 10001; i <= 50000; i += 150) expect(f(i)).toBeGreaterThan(f(i - 1));
 });
+import { cohortRoute } from "../public/chronos/passage.js";
+import { voyage } from "../public/chronos/flight.js";
+it("uses only matching stars including unnamed Gaia stars, with no repeats on sparse routes", () => {
+  const a = ["", 0, 8, 1, 2, 3, 4],
+    b = ["", 0, -2, 15, 14, 16, 7],
+    c = ["", 0, 10, 6, 27, 8, 3];
+  const rows = [a, b, c].map((s) => ({ s }));
+  const route = cohortRoute(rows, a, 7, 98, false);
+  expect(route.pool).toEqual([b, c]);
+  expect(route.seconds).toBe(28);
+  const trip = voyage({
+    ...route,
+    eye: [1, 0, 0],
+    yaw: 0,
+    pitch: 0,
+    focus: 3,
+    depart: false,
+    visited: new Set(),
+  });
+  expect(new Set(trip.stars)).toEqual(new Set([b, c]));
+  expect(cohortRoute([{ s: a }], a, 7, 98, false).count).toBe(0);
+  expect(cohortRoute([{ s: a }], null, 7, 98, true).seconds).toBe(24);
+});

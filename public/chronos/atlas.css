@@ -890,3 +890,8 @@ label[for="born"],
     width: min(370px, calc(100vw - 92px));
   }
 }
+#birthday[aria-pressed="true"] {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: #30281e;
+}
