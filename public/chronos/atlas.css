@@ -905,3 +905,43 @@ label[for="born"],
   border-color: var(--gold);
   background: #30281e;
 }
+
+/* Pin the year row to the visible viewport as results arrive. */
+dialog.birth-mobile {
+  position: fixed;
+  inset: calc(var(--birth-top) + 12px) 0 auto;
+  margin: 0 auto;
+  max-height: calc(var(--birth-height) - 80px);
+  padding: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.birth-mobile #matches {
+  max-height: min(30dvh, 240px);
+}
+dialog.birth-short {
+  padding: 12px 16px;
+  line-height: 1.45;
+}
+.birth-short #body > small,
+.birth-short #body > h2 + p {
+  display: none;
+}
+.birth-short h2 {
+  font-size: 18px;
+  margin: 0 28px 8px 0;
+}
+.birth-short #body #summary {
+  margin: 8px 0;
+}
+dialog.birth-compact {
+  padding: 8px 12px;
+  max-height: max(68px, calc(var(--birth-height) - 72px));
+}
+.birth-compact h2,
+.birth-compact label[for="born"] {
+  display: none;
+}
+.birth-compact .birth-entry {
+  margin: 0 34px 0 0;
+}

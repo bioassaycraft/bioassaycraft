@@ -1067,17 +1067,53 @@ $("birthday").onclick = () => {
   }
   moving = 1;
 };
+// iOS can pan the visual viewport without resizing the layout viewport.
+// Keep this dialog above the keyboard and its floating accessory bar.
+function fitBirthDialog(input) {
+  const panel = $("panel");
+  const viewport = window.visualViewport;
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  function fit() {
+    if (!panel.open || !input.isConnected) return;
+    const height = viewport?.height ?? window.innerHeight;
+    const mobile = window.matchMedia("(pointer: coarse), (max-width: 760px)").matches;
+    const constrained = mobile || height < window.innerHeight - 80;
+    panel.classList.toggle("birth-mobile", constrained);
+    panel.classList.toggle("birth-short", constrained && height < 460);
+    panel.classList.toggle("birth-compact", constrained && height < 300);
+    panel.style.setProperty("--birth-top", (viewport?.offsetTop ?? 0) + "px");
+    panel.style.setProperty("--birth-height", height + "px");
+    if (document.activeElement === input) panel.scrollTop = 0;
+  }
+  viewport?.addEventListener("resize", fit, options);
+  viewport?.addEventListener("scroll", fit, options);
+  window.addEventListener("resize", fit, options);
+  input.addEventListener("focus", fit, options);
+  panel.addEventListener(
+    "close",
+    () => {
+      events.abort();
+      panel.classList.remove("birth-mobile", "birth-short", "birth-compact");
+      panel.style.removeProperty("--birth-top");
+      panel.style.removeProperty("--birth-height");
+    },
+    { once: true },
+  );
+  fit();
+}
 function openBirth(resume) {
   setClock(false);
   const date = Date.now(),
     year = new Date(date).getUTCFullYear();
   show(
-    '<small>LIGHT YEARS　/　光行时间</small><h2>与你同龄的星光</h2><p>此刻抵达地球的光，哪一束在你出生那年出发？</p><label for="born">出生年份</label><div class="birth-entry"><input id="born" placeholder="四位年份" type="text" inputmode="numeric" maxlength="4" autocomplete="off"><button id="visit" disabled>进入探索 ↗</button></div><p id="summary" role="status"></p><div id="matches"></div><p class="note" id="scope"></p>',
+    '<small>LIGHT YEARS　/　光行时间</small><h2>与你同龄的星光</h2><p>此刻抵达地球的光，哪一束在你出生那年出发？</p><label for="born">出生年份</label><div class="birth-entry"><input id="born" aria-label="出生年份" placeholder="四位年份" type="text" inputmode="numeric" maxlength="4" autocomplete="off"><button id="visit" disabled>进入探索 ↗</button></div><p id="summary" role="status"></p><div id="matches"></div><p class="note" id="scope"></p>',
   );
   const input = $("born"),
     list = $("matches"),
     summary = $("summary"),
     visit = $("visit");
+  fitBirthDialog(input);
   input.value = birthYear;
   $("scope").textContent =
     "仅在本机计算，不保存年份。按 UTC 公历年和星表距离估算，距离误差可能跨年。匹配本站 HYG 与 160 光年内的 Gaia 记录，可能存在重复观测。";
@@ -1127,7 +1163,7 @@ function openBirth(resume) {
   };
   filter();
   if (!resume) {
-    input.focus();
+    input.focus({ preventScroll: true });
     input.select();
   }
   if (!nearbyStars)
