@@ -727,3 +727,166 @@ nav button {
     margin: 4px 0;
   }
 }
+
+#birthday,
+body.space #clock {
+  display: grid;
+  place-items: center;
+}
+#birthday svg,
+#clock svg {
+  pointer-events: none;
+}
+#birthday,
+#clock {
+  background-color: #070f1b66;
+}
+#birthday:hover,
+#clock.active {
+  color: var(--gold);
+  border-color: #e2c39788;
+}
+body.space #years:not(.open) {
+  display: none;
+}
+#rateLabel {
+  color: var(--gold);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#period {
+  font-variant-numeric: tabular-nums;
+}
+#shift {
+  cursor: pointer;
+}
+#siblings:not([hidden]) {
+  display: flex;
+  align-items: center;
+  margin: -6px 0 7px;
+  gap: 3px;
+}
+#siblings button {
+  font-size: 12px;
+  color: var(--gold);
+  padding: 4px 8px;
+  border: var(--line);
+  min-height: 32px;
+  background: #060e1cb8;
+}
+#siblings #previousStar,
+#siblings #nextStar {
+  font-size: 20px;
+  line-height: 1;
+  width: 34px;
+}
+#siblings button:disabled {
+  opacity: 0.4;
+}
+#born {
+  margin: 8px 0 0;
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+}
+label[for="born"],
+#body .note {
+  font-size: 12px;
+  line-height: 1.6;
+}
+#body #summary {
+  font-size: 13px;
+}
+#visit {
+  background: var(--gold);
+  color: #101920;
+  padding: 10px 18px;
+  margin-bottom: 12px;
+}
+#matches {
+  max-height: min(32dvh, 300px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#matches button {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  border-top: var(--line);
+  width: 100%;
+  padding: 12px 3px;
+  border-radius: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+#matches span {
+  flex: none;
+  color: var(--gold);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 761px) and (min-height: 501px), (min-width: 1001px) {
+  body.space :is(main, aside) {
+    bottom: calc(62px + env(safe-area-inset-bottom));
+  }
+  body.space #years.open {
+    position: fixed;
+    right: calc(var(--edge) + 54px);
+    bottom: calc(209px + env(safe-area-inset-bottom));
+    border: var(--line);
+    border-radius: 24px;
+    background: #060e1cf2;
+    padding: 3px 14px;
+  }
+  #shift {
+    width: min(18vw, 220px);
+  }
+  #zero {
+    padding: 8px 0;
+  }
+}
+@media (max-width: 760px), (max-height: 500px) and (max-width: 1000px) {
+  body {
+    --rail: 236px;
+  }
+  #rateLabel {
+    font-size: 10px;
+  }
+  #shift {
+    height: clamp(54px, calc(100dvh - 491px - env(safe-area-inset-bottom)), 164px);
+  }
+  #period {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  #years #zero {
+    min-height: 30px;
+  }
+}
+@media (max-height: 550px) {
+  aside {
+    gap: 5px;
+  }
+  aside button {
+    height: 34px;
+    width: 34px;
+  }
+  body {
+    --rail: 190px;
+  }
+  #siblings:not([hidden]) {
+    margin: 0 0 5px;
+  }
+}
+@media (max-height: 500px) and (max-width: 1000px) {
+  #shift {
+    height: 34px;
+  }
+  body.space #years.open {
+    width: min(370px, calc(100vw - 92px));
+  }
+}

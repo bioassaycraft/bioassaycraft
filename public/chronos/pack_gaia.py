@@ -17,6 +17,7 @@ with tarfile.open(source, 'r:gz') as archive:
 assert struct.unpack_from('>iii', raw) == (-1, 3, 1939279)
 # Gaia Sky v3: three doubles, eleven floats (G, M, ABGR at 6..8), id, UTF-16 names.
 record = struct.Struct('>ddd24xffI8xqI')
+sid_list=np.empty(1939279,dtype='int64')
 offset = 12
 data = np.empty((1939279, 6))
 n = 0
@@ -27,6 +28,7 @@ for _ in range(len(data)):
     offset += length*2
     if sid <= 120000 or b'\0H\0I\0P\0 ' in names:
         continue
+    sid_list[n]=sid
     data[n] = (x, y, z, g, absolute, color)
     n += 1
 assert offset == len(raw)
@@ -53,3 +55,11 @@ out.mkdir(exist_ok=True)
 for i in range(33):
     packed[sector==i].tofile(out/f'{i:02d}.bin')
 print(n, 'eligible before cuts',len(order),'selected',g[order[[0,-1]]],np.bincount(sector))
+
+# Compact, non-quantized distance index for years within a human lifetime.
+# Keep 64-bit Gaia IDs lossless. The halo tiles remain unchanged.
+near=order[distance[order]<=160]
+with Path('data/near.bin').open('wb') as stream:
+    for i in near:
+        stream.write(struct.pack('<qffff',sid_list[i],x[i]/9460730.47258,y[i]/9460730.47258,z[i]/9460730.47258,absolute[i]))
+print('nearby',len(near),len(set(sid_list[near])))

@@ -111,6 +111,30 @@ export function voyage({
       .sub(path.getPoint((i + 0.38) / count))
       .normalize(),
   );
+  // Star counts in the current route's viewing cones (HYG absolute magnitudes).
+  const density = headings.map((dir, i) => {
+    const eye = path.getPoint((i + 0.38) / count);
+    let visible = 0;
+    for (const s of pool) {
+      const offset = point(s).sub(eye);
+      if (
+        offset.dot(dir) > 0.84 * offset.length() &&
+        s[6] + 5 * Math.log10(offset.length() / 32.6156) < 8
+      )
+        visible++;
+    }
+    return visible;
+  });
+  const low = Math.min(...density),
+    spanCount = Math.max(1, Math.max(...density) - low);
+  function richness(t) {
+    const f = clamp(t) * Math.max(0, count - 1),
+      i = Math.floor(f);
+    return (
+      (density[i] + (density[Math.min(count - 1, i + 1)] - density[i]) * ease(f - i) - low) /
+      spanCount
+    );
+  }
   const leg = (seconds - (depart ? 10 : 0)) / count;
   const span = 0.14;
   const sample = (u) => path.getPoint(clamp(u / count));
@@ -148,7 +172,7 @@ export function voyage({
     const distance = focus + (Math.min(12, range) - focus) * ease(clamp(sec / 10));
     return { ...pose(camera, dir, distance), i, local };
   }
-  return { frame, stars, duration: seconds * 1000 };
+  return { frame, stars, richness, duration: seconds * 1000 };
 }
 
 // Manual visits and return use one moving eye while the sightline slews.

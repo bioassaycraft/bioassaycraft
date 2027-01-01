@@ -132,6 +132,17 @@ export function skyLayer(overlay, invalidate) {
     invalidate();
   });
   return {
+    positions(stars) {
+      if (!rows || gl.isContextLost()) return;
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        rows[7 * i] = s[3];
+        rows[7 * i + 1] = s[4];
+        rows[7 * i + 2] = s[5];
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, rows);
+    },
     catalogue(stars, palette, color) {
       const colors = palette.map((c) =>
         c

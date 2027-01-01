@@ -1,3 +1,8 @@
+import { dynamics } from "./passage.js";
+let profile = null;
+export function soundtrack() {
+  return playing && bus && profile ? { energy: profile, offset: ac.currentTime - start } : null;
+}
 import library from "./library.js";
 const el = (id) => document.getElementById(id);
 let ac,
@@ -112,6 +117,7 @@ export async function play(piece = library[0], offset = 0) {
     if (!r.ok) throw Error();
     let score = await r.json();
     if (keyToken !== token) return;
+    profile = dynamics(score, piece.duration);
     notes = score;
     used.add(piece.i);
     bus = ac.createGain();

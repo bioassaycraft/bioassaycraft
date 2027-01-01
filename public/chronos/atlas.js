@@ -3,7 +3,8 @@ import { skyLayer } from "./starlight.js";
 import { place } from "./ground.js";
 import { facePlace } from "./earth.js";
 import { earth, initEarth, turn, magnify, resetEarth } from "./earth.js";
-import { initMusic, scene, remaining } from "./music.js";
+import { birthMatches, nearby, pace, rateAt, tickEpoch } from "./passage.js";
+import { initMusic, scene, remaining, soundtrack } from "./music.js";
 let homeMode = true,
   earthInView = true,
   trip = null,
@@ -83,7 +84,7 @@ let w,
 const pos = (s) => s.slice(3, 6),
   dist = (s) => Math.hypot(...pos(s)),
   label = (s) => cn[s[0]] || s[0] || id(s),
-  id = (s) => (s[1] ? "HIP " + s[1] : "HYG " + s[2]),
+  id = (s) => (s.gaia ? "Gaia DR3 · …" + s.gaia.slice(-6) : s[1] ? "HIP " + s[1] : "HYG " + s[2]),
   color = (s) => Math.max(0, Math.min(6, Math.floor((s[8] + 0.35) * 3.2)));
 const fmt = (v) => v.toLocaleString("zh-CN", { maximumFractionDigits: v < 0.1 ? 5 : 2 });
 function button(p, text, cb) {
@@ -114,9 +115,36 @@ let looking = false,
   delta = 0,
   systems = {},
   velReady = true;
+let speed = 0,
+  epochElapsed = 0;
+function speedTo(step) {
+  speed = rateAt(step);
+  $("shift").value = step;
+  const value = speed ? (speed > 0 ? "+" : "−") + Math.abs(speed) + " 年/秒" : "暂停";
+  $("rateLabel").textContent = value;
+  $("shift").setAttribute("aria-valuetext", value);
+}
 function setClock(open) {
+  const wasOpen = $("years").classList.contains("open");
   $("clock").setAttribute("aria-expanded", String(open));
   $("years").classList.toggle("open", open);
+  if (!open) {
+    if (wasOpen && velReady)
+      $("facts").textContent = "恒星自行推演 · " + $("period").textContent + " · 已暂停";
+    speedTo(0);
+    return;
+  }
+  // Freeze the observer at its last rendered pose, including mid-flight.
+  cancelTrip();
+  flight = null;
+  drifting = false;
+  $("drift").textContent = "星海漂浮";
+  $("siblings").hidden = true;
+  if (velReady) {
+    speedTo(delta >= 10000 ? -5 : 5);
+    $("facts").textContent = "恒星自行推演 · 相对 J2000 · 滑杆居中暂停";
+  }
+  moving = 1;
 }
 $("clock").onclick = (e) => {
   const open = !$("years").classList.contains("open");
@@ -152,6 +180,7 @@ $("drift").onclick = () => {
     return;
   }
   cancelTrip();
+  $("siblings").hidden = true;
   if (homeMode) {
     select(stars[0]);
     earthInView = true;
@@ -173,37 +202,30 @@ $("drift").onclick = () => {
   $("drift").textContent = "停下";
   $("facts").textContent = "向前漂浮 · 拖动转向，缩放调速";
 };
-function shiftYears(keepCamera = false) {
-  looking = false;
-  delta = +$("shift").value;
-  for (let s of stars)
+function shiftYears(offset) {
+  delta = offset;
+  for (const s of stars)
     if (s.vel) for (let j = 0; j < 3; j++) s[3 + j] = s.origin[j] + (delta * s.vel[j]) / 1e8;
-  if (selected && !homeMode && !keepCamera) {
-    flight = null;
-    if (!drifting && !looking) center = pos(selected);
-    drifting = false;
-    $("drift").textContent = "星海漂浮";
-    $("facts").textContent = selected[2]
-      ? "距太阳 " + fmt(dist(selected)) + " 光年 · 线性推演"
-      : "太阳系原点 · " + (delta ? "恒星线性推演" : "星表位置");
-  }
-  gpu?.catalogue(stars, palette, color);
-  $("clock").classList.toggle("active", delta !== 0);
-  $("clock").setAttribute("aria-label", delta ? "恒星时间，偏移 " + delta + " 年" : "恒星时间");
-  $("shift").setAttribute("aria-valuetext", delta ? delta + " 年，相对 J2000" : "J2000");
-  $("period").textContent = delta ? (delta > 0 ? "+" : "") + delta + " 年 · 推演" : "恒星历元";
+  gpu?.positions(stars);
+  const year = Math.round(delta);
+  const text = year ? (year > 0 ? "+" : "") + year + " 年" : "J2000";
+  $("clock").classList.toggle("active", !!delta);
+  $("clock").title = "恒星时间 · " + text;
+  $("period").textContent = text;
   moving = 1;
 }
-$("shift").oninput = () => {
-  cancelTrip();
-  shiftYears();
-};
+$("shift").oninput = () => speedTo(+$("shift").value);
 $("zero").onclick = () => {
-  cancelTrip();
-  $("shift").value = 0;
-  shiftYears();
+  speedTo(0);
+  shiftYears(0);
 };
+function present() {
+  setClock(false);
+  if (delta) shiftYears(0);
+}
 function select(s, near = false, duration = 0) {
+  setClock(false);
+  $("siblings").hidden = true;
   mode("space");
 
   if (!duration) cancelTrip();
@@ -241,6 +263,8 @@ function home(initial = false) {
     moving = 1;
     return;
   }
+  present();
+  $("siblings").hidden = true;
   if (initial || !earthInView) resetEarth();
   selected = stars[0];
   earthInView = homeMode = true;
@@ -273,10 +297,7 @@ function wander() {
     cancelTrip();
     return;
   }
-  if (delta) {
-    $("shift").value = 0;
-    shiftYears(true);
-  }
+  present();
   const seconds = remaining();
   const length = seconds >= 38 ? seconds - 10 : 98;
   const total = Math.max(1, Math.round(length / 14));
@@ -288,7 +309,7 @@ function wander() {
   const view = camera();
   const used = new Set(visited);
   trip = voyage({ ...view, pool, visited: used, count: total, seconds: length, depart });
-  flight = { ...trip, start: performance.now(), index: -1 };
+  flight = { ...trip, start: performance.now(), index: -1, lead: depart ? 10000 : 0 };
   advance(flight.start);
 }
 function announce(f, i) {
@@ -369,7 +390,7 @@ $("close").onclick = () => $("panel").close();
 $("panel").onclose = () => $("body").replaceChildren();
 $("about").onclick = () =>
   show(
-    `<small>CHRONOS　/　04</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机经过七颗恒星，约 108 秒后回家。漫游只看远景，点「飞近」可单独查看模拟表面。点「停留」结束自动航程。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>可点选恒星来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><p>WebGL2 设备另按视野载入 Gaia Sky DR3 Weeny 星表的 1,048,576 条记录（2016 历元，仅作三维背景，不参与点选和年代推演）。银河远景来自 NASA SVS / Ernie Wright 的 Deep Star Maps 2020，按天球方向投影，经滤波和亮度处理，不表示三维尘埃。星色与光晕为视觉近似。</p><a href="https://svs.gsfc.nasa.gov/4851/" target="_blank" rel="noopener">NASA 全天图 ↗</a><a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia / DPAC ↗</a><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
+    `<small>CHRONOS　/　04</small><h2>穿行于邻近恒星之间</h2><p>右上角「星海漂浮」可自由航行。点「随光漫游」从地球出发。若当前乐曲余时至少 38 秒，航程按出发时的余时安排，不随中途暂停或切歌重排。否则随机经过七颗恒星，约 108 秒后回家。漫游只看远景，点「飞近」可单独查看模拟表面。点「停留」结束自动航程。星标跟随正在接近的目标。镜头依乐谱力度、休止和星区疏密微调速度。点时钟可在原视野推演恒星位置，滑杆上推或右移前进，反向回溯，居中暂停。点 J2000 复位。音乐默认播放，点播放键可暂停，点曲名打开乐库。滑动改变视角，双指或滚轮缩放。点选星光，或输入星名和编号。飞近后看到的恒星表面是艺术模拟。静观时轻触空白处可恢复。</p><p>可点选恒星来自 David Nash / Astronomy Nexus 的 HYG v4.1。选取距离小于 50 秒差距、视星等不超过 6.5 或有专名的星，剔除距离占位值。以 J2000 为基准，按 HYG 速度分量做匀速直线推演，缺失径向速度及长期引力扰动会影响结果。颜色和大小为示意。越远的区域越不完整。</p><p>WebGL2 设备另按视野载入 Gaia Sky DR3 Weeny 星表的 1,048,576 条记录（2016 历元，近距记录另用于同龄星匹配，不参与年代推演）。银河远景来自 NASA SVS / Ernie Wright 的 Deep Star Maps 2020，按天球方向投影，经滤波和亮度处理，不表示三维尘埃。星色与光晕为视觉近似。</p><a href="https://svs.gsfc.nasa.gov/4851/" target="_blank" rel="noopener">NASA 全天图 ↗</a><a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia / DPAC ↗</a><a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG 原始数据 ↗</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">星表 CC BY-SA 4.0 ↗</a>`,
   );
 function coords(q) {
   const fixed = {
@@ -428,6 +449,15 @@ $("details").onclick = () => {
     s[6] +
     "。" +
     (s[2] ? "按星表距离估算，现在到达太阳附近的星光已传播约 " + fmt(dist(s)) + " 年。" : "");
+  if (s.gaia)
+    $("record").textContent =
+      "Gaia DR3 " +
+      s.gaia +
+      " · 2016 历元。距离约 " +
+      fmt(dist(s)) +
+      " 光年，绝对 G 星等 " +
+      fmt(s[6]) +
+      "。未提供自行推演。";
   const planets = systems[s[1]];
   if (planets) {
     let list = document.createElement("div");
@@ -496,7 +526,8 @@ function zoom(k) {
 $("plus").onclick = () => zoom(0.45);
 $("minus").onclick = () => zoom(2.2);
 $("home").onclick = () => home();
-$("fly").onclick = () => selected && select(selected, !travel);
+$("fly").onclick = () =>
+  !$("siblings").hidden ? visitBirth(birthIndex, !travel) : selected && select(selected, !travel);
 function toggle() {
   setClock(false);
   quiet = !quiet;
@@ -620,7 +651,8 @@ function surface(s, x, y, r) {
   ctx.drawImage(sprite[color(s)], x - r * 6, y - r * 6, 12 * r, 12 * r);
   ctx.drawImage(texture, x - r, y - r, r * 2, r * 2);
 }
-let lastEarth = 0;
+let lastEarth = 0,
+  lastEpochFrame = 0;
 function camera() {
   const axis = forward(yaw, pitch);
   return { eye: center.map((x, i) => x - scale * axis[i]), yaw, pitch, focus: scale };
@@ -632,7 +664,24 @@ function aim(to, end, duration) {
 function advance(ms) {
   const f = flight;
   const elapsed = Math.max(0, ms - f.start);
-  const state = f.frame(elapsed);
+  let pathTime = elapsed;
+  if (f.stars && elapsed < f.duration) {
+    const audio = soundtrack();
+    if (!f.map || f.energy !== audio?.energy) {
+      const anchor = Math.max(f.lead, elapsed);
+      const from = f.map ? f.map(anchor) : anchor;
+      const energy = audio
+        ? (t) => audio.energy(audio.offset + t + (anchor - elapsed) / 1000)
+        : null;
+      f.energy = audio?.energy;
+      f.map = pace(anchor, f.duration, from, energy, (u) =>
+        f.richness((from + (f.duration - from) * u) / f.duration),
+      );
+    }
+    if (elapsed > f.lead) pathTime = f.map(elapsed);
+  }
+  const state = f.frame(pathTime);
+  if (f.stars) f.progress = state.local;
   if (f.stars && state.i !== f.index) announce(f, state.i);
   yaw = state.yaw;
   pitch = state.pitch;
@@ -657,6 +706,15 @@ function draw(ms) {
   if (!selected || ms - last < (gpu ? 14 : 23)) return;
   let dt = Math.min(65, ms - last);
   last = ms;
+  if (speed && !$("panel").open && !document.hidden) {
+    epochElapsed += Math.min(250, ms - lastEpochFrame);
+    if (epochElapsed >= 45) {
+      shiftYears(tickEpoch(delta, speed, epochElapsed / 1000));
+      epochElapsed = 0;
+      if (Math.abs(delta) >= 10000) speedTo(0);
+    }
+  }
+  lastEpochFrame = ms;
   if (flight) advance(ms);
   if (Math.abs(goal - scale) > scale * 0.0001) {
     scale += (goal - scale) * 0.15;
@@ -666,7 +724,7 @@ function draw(ms) {
     moving = 1;
     lastEarth = ms;
   }
-  if (!flight && (quiet || trip) && !touches.size) {
+  if (!delta && !speed && !flight && (quiet || trip) && !touches.size) {
     yaw += dt * 0.000042;
     moving = 1;
   }
@@ -681,6 +739,32 @@ function draw(ms) {
   if (!moving) return;
   moving = 0;
   paint(dt, ms);
+}
+function targetMark(x, y, t) {
+  if (x < 12 || y < 20 || x > w - 12 || y > h - 48) return;
+  const weight = Math.sin(Math.PI * Math.min(1, t)) ** 2;
+  const radius = 18 - 6 * weight;
+  ctx.save();
+  ctx.strokeStyle = "#ffe0a7";
+  ctx.fillStyle = "#fff0ce";
+  ctx.lineWidth = 1.25;
+  ctx.shadowColor = "#020818";
+  ctx.shadowBlur = 4;
+  ctx.globalAlpha = 0.62 + 0.38 * weight;
+  for (let i = 0; i < 4; i++) {
+    const a = (tau * (i + 0.5)) / 4;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, a - 0.42, a + 0.42);
+    ctx.stroke();
+  }
+  ctx.font = "12px system-ui";
+  const text = label(selected);
+  const left = x + radius + 12 + ctx.measureText(text).width > w - 56;
+  ctx.textAlign = left ? "right" : "left";
+  if (y > 100 && y < h - 125 && (!left || x - 26 > ctx.measureText(text).width)) {
+    ctx.fillText(text, x + (left ? -1 : 1) * (radius + 9), y + 4);
+  }
+  ctx.restore();
 }
 function paint(dt, ms) {
   let sy = Math.sin(yaw),
@@ -703,7 +787,7 @@ function paint(dt, ms) {
     sp,
     cp,
     eye,
-    highlight: homeMode || drifting ? -1 : focusStar.gpuIndex,
+    highlight: homeMode || drifting || focusStar.gaia ? -1 : focusStar.gpuIndex,
     earth: showEarth,
     inspect: !looking && !trip,
     epoch: delta,
@@ -723,9 +807,15 @@ function paint(dt, ms) {
     disc,
     globe;
   // During GPU flight, project only overlays. A tap requests a fresh pick pass.
-  const fast = accelerated && (flight || drifting || homeMode || quiet) && !picking;
-  const visible = fast ? (showEarth ? [stars[0]] : trip ? [] : [selected]) : stars;
-  for (let s of visible) {
+  const fast = accelerated && (flight || drifting || homeMode || quiet || speed) && !picking;
+  const visible = fast
+    ? showEarth && selected !== stars[0]
+      ? [stars[0], selected]
+      : [selected]
+    : stars;
+  const targets = selected.gaia && !fast ? [...visible, selected] : visible;
+  let marker;
+  for (let s of targets) {
     let x = s[3] - center[0],
       y = s[4] - center[1],
       z = s[5] - center[2],
@@ -747,13 +837,24 @@ function paint(dt, ms) {
       continue;
     }
     if (X < 0 || X > w || Y < 0 || Y > h) continue;
+    if (
+      s === selected &&
+      !homeMode &&
+      !looking &&
+      !drifting &&
+      !quiet &&
+      !speed &&
+      (trip || !$("siblings").hidden || flight)
+    ) {
+      marker = { x: X, y: Y };
+    }
     s.x = X;
     s.y = Y;
     points.push(s);
     const mag = s[6] + 5 * Math.log10(sep / 32.6156);
     let r = Math.min(36, Math.max(1.65, 14 * Math.pow(0.79, mag)));
     if (!homeMode && !drifting && s === (looking ? stars[0] : selected)) r = Math.max(24, r);
-    if (!accelerated) {
+    if (!accelerated || s.gaia) {
       ctx.globalAlpha = Math.max(0.21, Math.min(1, 1.4 - mag * 0.092));
       ctx.drawImage(sprite[color(s)], X - r, Y - r, r * 2, r * 2);
     }
@@ -777,14 +878,15 @@ function paint(dt, ms) {
         ctx.fill();
       } else earth(ctx, x, y, r, ms, touches.size);
   }
-  if (!quiet && !homeMode && !drifting && !flight) {
+  if (marker && !globe) targetMark(marker.x, marker.y, flight?.progress ?? 0.5);
+  if (!quiet && !homeMode && !drifting && !flight && !speed) {
     labels.sort((a, b) => (a === selected ? -1 : b === selected ? 1 : !!cn[b[0]] - !!cn[a[0]]));
     let boxes = [];
     ctx.font = "12px system-ui";
     for (let s of labels) {
       let x = s.x,
         y = s.y;
-      if (s === selected && disc) continue;
+      if (s === selected && (disc || marker)) continue;
       if (
         y < 100 ||
         y > h - 110 ||
@@ -807,21 +909,24 @@ function paint(dt, ms) {
       if (boxes.length >= 14) break;
     }
   }
-  $("dist").textContent = drifting
-    ? "距太阳约 " +
-      fmt(
-        Math.hypot(
-          center[0] - scale * sy * cp,
-          center[1] - scale * cyaw * cp,
-          center[2] - scale * sp,
-        ),
-      ) +
-      " 光年"
-    : homeMode
-      ? new Date().toLocaleTimeString("zh-CN") + " · 地球"
-      : flight
-        ? "航行中 …"
-        : "视距 " + (scale < 0.011 ? fmt(scale * 63241) + " AU · 示意" : fmt(scale) + " 光年");
+  $("dist").textContent =
+    delta || speed
+      ? "J2000 · " + (delta > 0 ? "+" : "") + Math.round(delta) + " 年"
+      : drifting
+        ? "距太阳约 " +
+          fmt(
+            Math.hypot(
+              center[0] - scale * sy * cp,
+              center[1] - scale * cyaw * cp,
+              center[2] - scale * sp,
+            ),
+          ) +
+          " 光年"
+        : homeMode
+          ? new Date().toLocaleTimeString("zh-CN") + " · 地球"
+          : flight
+            ? "航行中 …"
+            : "视距 " + (scale < 0.011 ? fmt(scale * 63241) + " AU · 示意" : fmt(scale) + " 光年");
 }
 requestAnimationFrame(draw);
 async function load() {
@@ -881,7 +986,108 @@ async function load() {
     (stars.length === 16111 ? " · HYG 4.1" : " · 部分数据未载入");
   gpu?.catalogue(stars, palette, color);
   home(true);
+  if ($("born")) $("born").oninput();
   if (!$("searchBox").hidden) find();
   moving = 1;
 }
 load();
+
+// Birth years stay in page memory only. Load a common index, never a year-specific URL.
+let birthYear = "",
+  birthRows = [],
+  birthIndex = 0,
+  nearbyStars;
+function visitBirth(index, near = false) {
+  if (!birthRows.length) return;
+  birthIndex = (index + birthRows.length) % birthRows.length;
+  const { s, ly } = birthRows[birthIndex];
+  $("panel").close();
+  present();
+  select(s, near);
+  $("siblings").hidden = false;
+  $("cohort").textContent = birthYear + " · " + (birthIndex + 1) + " / " + birthRows.length;
+  $("previousStar").disabled = $("nextStar").disabled = birthRows.length === 1;
+  $("facts").textContent =
+    "约 " + ly.toFixed(2) + " 光年 · 此刻抵达的光，约在 " + birthYear + " 年出发。";
+  if (s.gaia) {
+    $("name").textContent = "Gaia DR3";
+    $("sub").textContent = s.gaia;
+    $("code").textContent = "LIGHT YEAR　/　同龄星光";
+  }
+}
+$("previousStar").onclick = () => visitBirth(birthIndex - 1);
+$("nextStar").onclick = () => visitBirth(birthIndex + 1);
+$("cohort").onclick = () => openBirth(true);
+$("birthday").onclick = () => openBirth(false);
+function openBirth(resume) {
+  setClock(false);
+  const date = Date.now(),
+    year = new Date(date).getUTCFullYear();
+  show(
+    '<small>LIGHT YEARS　/　光行时间</small><h2>与你同龄的星光</h2><p>此刻抵达地球的光，哪一束在你出生那年出发？</p><label for="born">出生年份</label><input id="born" placeholder="输入四位年份" type="text" inputmode="numeric" maxlength="4" autocomplete="off"><p id="summary" role="status"></p><button id="visit" hidden>进入探索　↗</button><div id="matches"></div><p class="note" id="scope"></p>',
+  );
+  const input = $("born"),
+    list = $("matches"),
+    summary = $("summary"),
+    visit = $("visit");
+  input.value = birthYear;
+  $("scope").textContent =
+    "仅在本机计算，不保存年份。按 UTC 公历年和星表距离估算，距离误差可能跨年。匹配本站 HYG 与 160 光年内的 Gaia 记录，可能存在重复观测。";
+  function filter() {
+    const value = input.value.trim(),
+      y = Number(value);
+    list.replaceChildren();
+    visit.hidden = true;
+    if (!value) {
+      summary.textContent = "";
+      return;
+    }
+    if (!/^\d{4}$/.test(value) || y < year - 159 || y > year) {
+      summary.textContent = "请输入 " + (year - 159) + " 至 " + year + " 年。";
+      return;
+    }
+    if (!stars.length) {
+      summary.textContent = "星表加载中…";
+      return;
+    }
+    const records = birthMatches([...stars, ...(nearbyStars || [])], y, date);
+    const selectIndex = (i) => {
+      birthYear = value;
+      birthRows = records;
+      visitBirth(i);
+    };
+    summary.textContent = records.length
+      ? y + " 年 · " + records.length + " 条匹配记录，按距离排列"
+      : "当前星表中没有匹配记录。";
+    if (!nearbyStars || stars.length < 16111) summary.textContent += "（仅已加载的星表）";
+    visit.hidden = !records.length;
+    visit.onclick = () =>
+      selectIndex(resume && value === birthYear && birthIndex < records.length ? birthIndex : 0);
+    records.forEach(({ s, ly }, i) => {
+      const row = button("matches", label(s), () => selectIndex(i));
+      if (s.gaia) row.title = "Gaia DR3 " + s.gaia;
+      const d = document.createElement("span");
+      d.textContent = ly.toFixed(3) + " 光年";
+      row.append(d);
+    });
+  }
+  input.oninput = filter;
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing && !visit.hidden) visit.click();
+  };
+  filter();
+  if (!resume) {
+    input.focus();
+    input.select();
+  }
+  if (!nearbyStars)
+    fetch("./data/near.bin")
+      .then((r) => r.arrayBuffer())
+      .then((data) => {
+        nearbyStars = nearby(data);
+        if (input.isConnected) filter();
+      })
+      .catch(() => {
+        if (input.isConnected) $("scope").textContent += " Gaia 索引未载入，仅筛选 HYG。";
+      });
+}
