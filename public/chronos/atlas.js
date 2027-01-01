@@ -114,7 +114,29 @@ let looking = false,
   delta = 0,
   systems = {},
   velReady = true;
+function setClock(open) {
+  $("clock").setAttribute("aria-expanded", String(open));
+  $("years").classList.toggle("open", open);
+}
+$("clock").onclick = (e) => {
+  const open = !$("years").classList.contains("open");
+  setClock(open);
+  if (open && !e.detail) $("shift").focus({ preventScroll: true });
+};
+for (const type of ["pointerdown", "focusin"]) {
+  document.addEventListener(type, (e) => {
+    if ($("years").classList.contains("open") && !e.target.closest("#clock,#years"))
+      setClock(false);
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("years").classList.contains("open")) {
+    setClock(false);
+    $("clock").focus({ preventScroll: true });
+  }
+});
 function mode(next) {
+  if (next !== "space") setClock(false);
   looking = false;
   drifting = false;
   $("drift").textContent = "星海漂浮";
@@ -166,6 +188,9 @@ function shiftYears(keepCamera = false) {
       : "太阳系原点 · " + (delta ? "恒星线性推演" : "星表位置");
   }
   gpu?.catalogue(stars, palette, color);
+  $("clock").classList.toggle("active", delta !== 0);
+  $("clock").setAttribute("aria-label", delta ? "恒星时间，偏移 " + delta + " 年" : "恒星时间");
+  $("shift").setAttribute("aria-valuetext", delta ? delta + " 年，相对 J2000" : "J2000");
   $("period").textContent = delta ? (delta > 0 ? "+" : "") + delta + " 年 · 推演" : "恒星历元";
   moving = 1;
 }
@@ -473,6 +498,7 @@ $("minus").onclick = () => zoom(2.2);
 $("home").onclick = () => home();
 $("fly").onclick = () => selected && select(selected, !travel);
 function toggle() {
+  setClock(false);
   quiet = !quiet;
   document.body.classList.toggle("quiet", quiet);
   moving = 1;

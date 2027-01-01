@@ -59,11 +59,33 @@
       </div>
     </main>
     <aside>
+      <button
+        id="clock"
+        aria-label="恒星时间"
+        title="恒星时间"
+        aria-controls="years"
+        aria-expanded="false"
+      >
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 6.5V12l3.7 2.3" />
+        </svg>
+      </button>
       <button id="home" title="回到地球">家</button><button id="plus">＋</button
       ><button id="minus">−</button>
     </aside>
     <footer>
-      <div id="years">
+      <div id="years" role="group" aria-label="恒星时间">
         <button id="zero">J2000</button
         ><input
           type="range"
