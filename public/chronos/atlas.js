@@ -1078,13 +1078,22 @@ function fitBirthDialog(input) {
     if (!panel.open || !input.isConnected) return;
     const height = viewport?.height ?? window.innerHeight;
     const mobile = window.matchMedia("(pointer: coarse), (max-width: 760px)").matches;
-    const constrained = mobile || height < window.innerHeight - 80;
+    const constrained = mobile || height < window.innerHeight;
     panel.classList.toggle("birth-mobile", constrained);
     panel.classList.toggle("birth-short", constrained && height < 460);
     panel.classList.toggle("birth-compact", constrained && height < 300);
     panel.style.setProperty("--birth-top", (viewport?.offsetTop ?? 0) + "px");
     panel.style.setProperty("--birth-height", height + "px");
-    if (document.activeElement === input) panel.scrollTop = 0;
+    if (constrained && document.activeElement === input) {
+      const row = input.parentElement.getBoundingClientRect();
+      const box = panel.getBoundingClientRect();
+      // Some iOS keyboards draw an accessory bar over the viewport edge.
+      // Scroll only by the overlap, leaving the dialog centered.
+      const clearance = Math.min(56, Math.max(0, (height - row.height) / 3));
+      const bottom = Math.min(box.bottom, (viewport?.offsetTop ?? 0) + height - clearance);
+      if (row.top < box.top) panel.scrollTop += row.top - box.top;
+      else if (row.bottom > bottom) panel.scrollTop += row.bottom - bottom;
+    }
   }
   viewport?.addEventListener("resize", fit, options);
   viewport?.addEventListener("scroll", fit, options);

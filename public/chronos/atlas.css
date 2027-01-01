@@ -906,12 +906,13 @@ label[for="born"],
   background: #30281e;
 }
 
-/* Pin the year row to the visible viewport as results arrive. */
+/* Center in the visual viewport, including when results change the dialog height. */
 dialog.birth-mobile {
   position: fixed;
-  inset: calc(var(--birth-top) + 12px) 0 auto;
+  inset: calc(var(--birth-top) + var(--birth-height) / 2) 0 auto;
+  transform: translateY(-50%);
   margin: 0 auto;
-  max-height: calc(var(--birth-height) - 80px);
+  max-height: calc(var(--birth-height) - min(var(--birth-height) * 0.05, 24px));
   padding: 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -936,7 +937,7 @@ dialog.birth-short {
 }
 dialog.birth-compact {
   padding: 8px 12px;
-  max-height: max(68px, calc(var(--birth-height) - 72px));
+  max-height: calc(var(--birth-height) * 0.94);
 }
 .birth-compact h2,
 .birth-compact label[for="born"] {
